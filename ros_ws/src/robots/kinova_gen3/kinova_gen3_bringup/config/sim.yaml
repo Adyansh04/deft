@@ -181,9 +181,13 @@ robot:
   # Position drives (force), per joint regex: stiffness in N m/rad, damping in N m s/rad. Each
   # drive's torque stops at the URDF's effort limit, Kinova's 39 N m (joints 1-4) and 9 N m (5-7),
   # and each joint's speed at its velocity limit. To be fitted to the arm.
-  # The gripper's joints follow the knuckle (their URDF mimics); a soft knuckle drive makes the
-  # grip force: 20 N m/rad at 0.3 rad short of closed is about 100 N at the pads.
+  # The gripper's joints follow the knuckle (their URDF mimics). The knuckles' soft drives make the
+  # grip force: 5 N m/rad at 0.47 rad short of closed (a 5 cm part) is 2.4 N m, some 40 N at the
+  # pads (Robotiq: 20 to 235 N); stiffer, the squeeze popped parts out of the fingers. The passive
+  # linkage (inner knuckles, finger tips) is held stiff on its mimic, as the real four-bar holds
+  # the pads parallel; soft, its deviations fed back into the knuckle and the fingers closed
+  # unevenly, shoving a part aside before gripping it.
   drives:
     target: position
-    stiffness: {"joint_[1-4]": 10000.0, "joint_[5-7]": 3000.0, "robotiq_.*": 20.0}
-    damping: {"joint_[1-4]": 100.0, "joint_[5-7]": 30.0, "robotiq_.*": 1.0}
+    stiffness: {"joint_[1-4]": 10000.0, "joint_[5-7]": 3000.0, "robotiq_85_(left|right)_knuckle_joint": 5.0, "robotiq_.*": 500.0}
+    damping: {"joint_[1-4]": 100.0, "joint_[5-7]": 30.0, "robotiq_85_(left|right)_knuckle_joint": 1.0, "robotiq_.*": 5.0}
