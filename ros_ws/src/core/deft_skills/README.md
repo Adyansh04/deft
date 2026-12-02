@@ -16,7 +16,9 @@ ros2 action send_goal /place_object deft_msgs/action/PlaceObject "{mode: free, r
 ```
 
 Against Isaac Sim, add `use_sim_time:=true` (`./scripts/run/sim.sh moveit` starts the simulator and
-the stack).
+the stack). `robot:=<prefix>` picks the robot (default `piper`): its `<prefix>_description`,
+`<prefix>_moveit_config` and `<prefix>_bringup` packages supply MoveIt's description and both
+robot files below, as `robot:=kinova_gen3` does for the Kinova Gen3.
 
 ## Interfaces
 
@@ -132,11 +134,11 @@ Three files, the later ones winning, and no defaults in code (a key none of them
 node and names the key):
 
 1. `config/skills.yaml`: the skills' own settings, with units and reasons.
-2. The robot's profile (`robot_config`, the Piper's `piper_bringup/config/robot.yaml`): the arm's
+2. The robot's profile (`robot_config`, by default `<robot>_bringup/config/robot.yaml`): the arm's
    planning group, TCP and ready state, the gripper's action, joint, opening table, pads and touch
    links, and the camera's frame, topics and fields of view (`deft_robot` reads it).
-3. The robot's values for the skills (`robot_overrides`, the Piper's
-   `piper_bringup/config/overrides/deft_skills.yaml`).
+3. The robot's values for the skills (`robot_overrides`, by default
+   `<robot>_bringup/config/overrides/deft_skills.yaml`).
 
 The ones to know:
 
