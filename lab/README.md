@@ -91,6 +91,10 @@ README): `data/sim/kinova_gen3.urdf` and `data/sim/robotiq_description`.
 - Each environment's arm is parsed on its own, as in the reach task. The imported arm is a
   floating-base articulation held by a joint to the world, so its Jacobian carries six base
   columns, which `Gen3ForgeEnv` skips.
+- A few environments in a thousand steps reach a NaN state (cause not found yet). Their torques,
+  observations and rewards are zeroed until the next reset rewrites them (`Episode/nan_obs` counts
+  them): Factory's action penalty is one norm over every environment's actions, so a single NaN
+  would otherwise zero every reward.
 
 ## Files
 
