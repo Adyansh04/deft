@@ -153,6 +153,11 @@ class Arm:
             if mimic is not None and mimic[0] in self.index:
                 self.mimics.append((self.index[name], self.index[mimic[0]], mimic[1], mimic[2]))
         self.free = [i for i in range(len(self.names)) if i not in {m[0] for m in self.mimics}]
+        limits = robot.position_limits(self.urdf)
+        #: Each joint's URDF position limits, +-inf where it has none: joint states are reported
+        #: within them, as a real joint's encoder reads at its mechanical stop.
+        self.lower = np.array([limits.get(n, (-np.inf, np.inf))[0] for n in self.names])
+        self.upper = np.array([limits.get(n, (-np.inf, np.inf))[1] for n in self.names])
         self.device = None
         if self.engine != 'physx':
             self.device = view.get_dof_positions().device
@@ -217,7 +222,9 @@ class Arm:
         effort = world.host_array(self.view.get_dof_projected_joint_forces())[0].astype(float)
         msg = JointState(name=[self.names[i] for i in self.free])
         msg.header.stamp = Time(seconds=t_s).to_msg()
-        msg.position = q[self.free].tolist()
+        # PhysX's limits are soft: a joint pushed against its stop reads a little past it, which
+        # ros2_control's limiter takes for a hardware fault (it stops the joint's controller).
+        msg.position = np.clip(q, self.lower, self.upper)[self.free].tolist()
         msg.velocity = qd[self.free].tolist()
         msg.effort = effort[self.free].tolist()
         self.pub.publish(msg)

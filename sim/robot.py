@@ -53,6 +53,22 @@ def package_urls(xml: str, packages: dict[str, str]) -> str:
     return xml
 
 
+def position_limits(xml: str) -> dict[str, tuple[float, float]]:
+    """Return the position limits of the URDF's limited joints, (lower, upper) by joint name.
+
+    Joints without limits (continuous, fixed) are left out.
+    """
+    limits = {}
+    for joint in ET.fromstring(xml).findall('joint'):
+        limit = joint.find('limit')
+        if joint.get('type') in ('revolute', 'prismatic') and limit is not None:
+            limits[joint.get('name')] = (
+                float(limit.get('lower', '0')),
+                float(limit.get('upper', '0')),
+            )
+    return limits
+
+
 def mimic_of(xml: str, joint_name: str) -> tuple[str, float, float] | None:
     """Return the joint a joint mimics, with the multiplier and offset, or None.
 
