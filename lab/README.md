@@ -2,7 +2,7 @@
 
 Isaac Lab 3.0 tasks on the same arm the simulator runs, and the policies they train for the stack.
 One task so far, `Piper-Reach`: the tool centre point (`tcp`) to a target pose over the table. Its
-exported policy runs in the stack as `piper_controllers`' policy controller. Python because Isaac
+exported policy runs in the stack as `deft_controllers`' policy controller. Python because Isaac
 Lab is Python.
 
 ## Train and export
@@ -14,9 +14,9 @@ time.
 
 ```bash
 mkdir -p data/lab
-docker exec -w /piper-stack/data/lab -e PYTHONPATH=/piper-stack/lab piper-sim \
+docker exec -w /deft/data/lab -e PYTHONPATH=/deft/lab deft-sim \
     /isaaclab/isaaclab.sh -p /isaaclab/scripts/reinforcement_learning/train.py \
-    --rl_library rsl_rl --task Piper-Reach --external_callback piper_lab.register \
+    --rl_library rsl_rl --task Piper-Reach --external_callback deft_lab.register \
     --num_envs 2048 --max_iterations 1000
 ```
 
@@ -25,13 +25,13 @@ Play loads the newest run's last checkpoint, exports it next to the run as
 once the file is there, or add `--viz kit` to watch the arms:
 
 ```bash
-docker exec -w /piper-stack/data/lab -e PYTHONPATH=/piper-stack/lab piper-sim \
+docker exec -w /deft/data/lab -e PYTHONPATH=/deft/lab deft-sim \
     /isaaclab/isaaclab.sh -p /isaaclab/scripts/reinforcement_learning/play.py \
-    --rl_library rsl_rl --task Piper-Reach --external_callback piper_lab.register --num_envs 16
+    --rl_library rsl_rl --task Piper-Reach --external_callback deft_lab.register --num_envs 16
 ```
 
 Then run it in the stack with `bringup.launch.py policy:=<run>/exported/policy.onnx` (see
-`piper_controllers`' README). On an RTX 5090, 2048 arms for 1000 iterations take 22 minutes. That
+`deft_controllers`' README). On an RTX 5090, 2048 arms for 1000 iterations take 22 minutes. That
 policy brings the TCP within about 3 cm of its targets in Isaac Sim, through the stack's policy
 controller, as in training; its orientation is still loose (about 40 degrees off), which longer
 training or a heavier orientation reward should improve.
@@ -45,9 +45,9 @@ training or a heavier orientation reward should improve.
 - Observations: joints 1 to 6 (positions in rad, velocities in rad/s, with noise of 5 mrad and
   0.02 rad/s, and up to one policy step late) and the target in the base frame (position in m,
   then the quaternion x, y, z, w).
-- Actions, at 50 Hz: each joint's wanted position, which `piper_lab.actions` approaches under the
+- Actions, at 50 Hz: each joint's wanted position, which `deft_lab.actions` approaches under the
   velocity and acceleration caps, as the stack's policy runner does through MoveIt Servo. The
-  joints, offsets, scale, caps and rates come from `piper_controllers/config/policy_runner.yaml`,
+  joints, offsets, scale, caps and rates come from `deft_controllers/config/policy_runner.yaml`,
   so a trained policy always matches its runner.
 - Targets: 15 to 30 cm in front of the base, up to 15 cm to either side, 3 to 10 cm above the
   table, the tool pointing down within 15 degrees and turned up to 90 degrees about the vertical;
@@ -61,10 +61,10 @@ training or a heavier orientation reward should improve.
 
 | File | Holds |
 |---|---|
-| `piper_lab/__init__.py` | `register()`, the gym registration that `--external_callback` calls |
-| `piper_lab/reach_env_cfg.py` | The reach task, on Isaac Lab's deployed reach task |
-| `piper_lab/actions.py` | The ramped joint position action |
-| `piper_lab/agents.py` | RSL-RL's PPO settings (a 256-128-64 MLP) |
+| `deft_lab/__init__.py` | `register()`, the gym registration that `--external_callback` calls |
+| `deft_lab/reach_env_cfg.py` | The reach task, on Isaac Lab's deployed reach task |
+| `deft_lab/actions.py` | The ramped joint position action |
+| `deft_lab/agents.py` | RSL-RL's PPO settings (a 256-128-64 MLP) |
 
 The task is after Isaac Lab's deployed UR10e reach task
 ([isaac-sim/IsaacLab](https://github.com/isaac-sim/IsaacLab),

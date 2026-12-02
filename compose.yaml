@@ -1,10 +1,10 @@
 # The dev container: build, tests and the ROS 2 Lyrical stack, in sim or on the real arm. Run it
 # through scripts/manage.sh, which sets HOST_UID, HOST_GID and DEV_IMAGE_TAG.
-name: piper-stack
+name: deft
 
 services:
   dev:
-    image: ghcr.io/adyansh04/piper-stack-dev:${DEV_IMAGE_TAG:-local}
+    image: ghcr.io/adyansh04/deft-dev:${DEV_IMAGE_TAG:-local}
     build:
       context: docker/dev
       # The host's resolver: the default build network cannot resolve names behind a VPN.
@@ -12,7 +12,7 @@ services:
       args:
         HOST_UID: ${HOST_UID:-1000}
         HOST_GID: ${HOST_GID:-1000}
-    container_name: piper-dev
+    container_name: deft-dev
     init: true
     tty: true
     stdin_open: true
@@ -39,7 +39,7 @@ services:
     volumes:
       - type: bind
         source: .
-        target: /piper-stack
+        target: /deft
       - type: bind
         source: /tmp/.X11-unix
         target: /tmp/.X11-unix
@@ -49,7 +49,7 @@ services:
       # Model weights: sam3/ (SAM 3.1 ONNX; its TensorRT engines are built next to them on the
       # first start, so writable) and graspgenx/ (GraspGenX's release checkpoints, gen/ and dis/).
       - type: bind
-        source: ${PIPER_MODELS:-${HOME}/models}
+        source: ${DEFT_MODELS:-${HOME}/models}
         target: /models
     deploy:
       resources:
@@ -62,11 +62,11 @@ services:
   # Isaac Sim 6.2 and Isaac Lab 3.0 (docker/sim): `docker compose --profile sim up -d sim`.
   sim:
     profiles: [sim]
-    image: piper-sim:local
+    image: deft-sim:local
     build:
       context: docker/sim
       network: host
-    container_name: piper-sim
+    container_name: deft-sim
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     init: true
     restart: "no"
@@ -79,14 +79,14 @@ services:
       ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
       # Isaac's bundled Jazzy (Fast DDS 2) and Lyrical's (Fast DDS 3) read different variables. UDP
       # on the loopback: shared memory does not cross the two containers.
-      FASTRTPS_DEFAULT_PROFILES_FILE: /piper-stack/sim/config/fastdds_udp_localhost.xml
-      FASTDDS_DEFAULT_PROFILES_FILE: /piper-stack/sim/config/fastdds_udp_localhost.xml
+      FASTRTPS_DEFAULT_PROFILES_FILE: /deft/sim/config/fastdds_udp_localhost.xml
+      FASTDDS_DEFAULT_PROFILES_FILE: /deft/sim/config/fastdds_udp_localhost.xml
       DISPLAY: ${DISPLAY:-:0}
       NVIDIA_DRIVER_CAPABILITIES: all
     volumes:
       - type: bind
         source: .
-        target: /piper-stack
+        target: /deft
       - type: bind
         source: /tmp/.X11-unix
         target: /tmp/.X11-unix

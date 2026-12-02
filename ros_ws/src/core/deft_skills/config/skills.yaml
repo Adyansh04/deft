@@ -1,0 +1,139 @@
+/**/deft_skills:
+  ros__parameters:
+    # The skills' own settings. The robot comes from its profile (robot.yaml in the robot's
+    # bringup package: frames, groups, states, gripper, camera) and its values for this node from
+    # its overlay (config/overrides/deft_skills.yaml there), which the launch file loads after
+    # this file. Nothing here has a default in code: a key none of the three sets stops the node.
+    # The arm this node drives, by its name in the profile; empty: the robot's only arm.
+    arm: ""
+
+    motion:
+      planning_time_s: 5.0
+      attempts: 3
+      ik_timeout_s: 1.0
+      # Longest wait for a service or action server to appear.
+      service_wait_s: 3.0
+
+    gripper:
+      timeout_s: 15.0
+      # Fingers stopped closer than this between the pads hold nothing, metres.
+      held_min_width_m: 0.004
+      # The fingers may stop this far from the object's width between them, metres.
+      width_tolerance_m: 0.02
+      # The held object's collision box grows by this much in each dimension, metres.
+      held_padding_m: 0.005
+
+    camera:
+      # The camera the skills look through, by its name in the profile; empty: the robot's only one.
+      name: ""
+      # Frames from the first half second after a request are skipped: the arm may still swing.
+      settle_s: 0.5
+      timeout_s: 5.0
+      pair_window_s: 0.05
+      tf_timeout_s: 0.5
+
+    view:
+      # Share of the image kept clear of a view's edges when planning what it shows.
+      image_margin: 0.05
+
+    perception:
+      segment_service: /segment_objects
+      grasp_service: /compute_grasps
+      segment_timeout_s: 60.0
+      grasp_timeout_s: 60.0
+      # Masks scored below this are not objects, 0 to 1 (a goal's min_score overrides it).
+      min_score: 0.5
+
+    cloud:
+      # Objects with fewer points are not used.
+      min_points: 50
+      # Depth readings outside this range are not used, metres.
+      min_depth_m: 0.1
+      max_depth_m: 1.0
+      # The mask shrinks by this many pixels first: its edge mixes object and background.
+      erode_px: 2
+      # Points this far from the mask's median depth are background seen through it, metres.
+      depth_band_m: 0.1
+      # An object's points start this far above the top; separate clusters further than gap apart.
+      above_top_m: 0.006
+      cluster_gap_m: 0.02
+
+    grasp:
+      # Approach angles from straight down, degrees: at most max, a top grasp within top_max; the
+      # closing axis tilted at most max_closing_tilt from level.
+      max_approach_angle_deg: 100.0
+      top_max_angle_deg: 50.0
+      max_closing_tilt_deg: 30.0
+      # Strips across a pad that the contact spread is measured over.
+      contact_strips: 4
+      # Fingers stay this far above the table, metres.
+      top_clearance_m: 0.005
+      # How deep the fingers reach over the object at least, metres, and as a share of the pads.
+      min_depth_m: 0.01
+      min_depth_share: 0.3
+      side_max_offset_share: 0.25
+      # Ranking: model score + upright x cos(approach) + depth weight x depth - width weight x
+      # opening - contact weight x contact spread.
+      upright_weight: 0.5
+      depth_weight: 10.0
+      side_depth_weight: 40.0
+      width_weight: 20.0
+      contact_weight: 50.0
+
+    pick:
+      # Best grasps checked for reach, and grasps tried before the pick fails.
+      max_candidates: 15
+      attempts: 3
+
+    # For RViz (piper_bringup's mission.rviz): ~/segmentation (the masks over the image),
+    # ~/object_points and ~/objects (what was kept), ~/grasps (the ranked grasps, the one tried
+    # green). Ranked grasps drawn at most.
+    visualization:
+      max_grasps: 20
+
+    place:
+      # The object's bottom is released this far above the top, metres.
+      release_height_m: 0.01
+      clear_above_m: 0.05
+      # A target moves to the nearest free spot within this distance, metres (a goal's tolerance_m
+      # overrides it).
+      tolerance_m: 0.05
+      # Free space round a spot (at least the object's own radius), grid step, and how much a spot
+      # near the robot is preferred.
+      free_radius_m: 0.06
+      grid_step_m: 0.01
+      near_weight: 0.5
+
+    # The stages of a contact task (run_stage), its parts kept in MoveIt's scene by task_scene.
+    task:
+      # The task's task.yaml (tasks/<task>/task.yaml): set by the launch file's task_file
+      # argument; empty, run_stage refuses every goal.
+      file: ""
+      # The node whose attach and allow_contacts services keep the task's parts in MoveIt's scene.
+      scene_node: "/task_scene"
+      # Speed scalings, 0 to 1 of Pilz's Cartesian limits (pilz_cartesian_limits.yaml), of the
+      # moves onto the mate (0.1: 10 mm/s) and of the screw's and twist's turns (0.6: 0.3 rad/s).
+      insert_velocity_scale: 0.1
+      turn_velocity_scale: 0.6
+      # The largest turn of one straight move of a twist: Pilz turns the shorter way, so under half
+      # a turn.
+      max_turn_step_deg: 90.0
+      # How long MoveIt's scene takes to show a part where it was last measured, seconds: the
+      # simulator's ground truth comes every 0.1 s, task_scene catches up every 0.1 s. A lifted
+      # part is looked at once this way, so it, not the grasp, is put on its mate.
+      scene_settle_s: 0.3
+      # A screw turns its part this far a move, from where the scene sees it, pressed this far
+      # below the height its thread gives it, metres: the thread, not the arm, sets the descent,
+      # and an unengaged thread is pressed onto until its start comes round (within a turn in
+      # Newton). It is seated this near its seat, metres, and the thread's start may take this
+      # many turns beyond the thread's own.
+      screw_step_deg: 45.0
+      screw_preload_m: 0.0005
+      screw_seated_m: 0.0005
+      screw_search_turns: 1.5
+      # A released part settles this long before its pose is checked, seconds, and may end this
+      # far from its goal: metres, and degrees of tilt or of turn (the collar's thread play turns
+      # it up to about 17 degrees about where it seats).
+      settle_s: 1.0
+      goal_tolerance_m: 0.003
+      goal_tolerance_deg: 20.0

@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypelang="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>piper_bringup</name>
+  <version>0.1.0</version>
+  <description>Launch files and configuration that start the Piper stack, in mock or on the real arm.</description>
+  <maintainer email="gupta.adyansh@gmail.com">Adyansh Gupta</maintainer>
+  <license>BSD-3-Clause</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>joint_state_broadcaster</exec_depend>
+  <!-- hardware:=isaac: the simulator over its joint topics. -->
+  <exec_depend>joint_state_topic_hardware_interface</exec_depend>
+  <exec_depend>joint_trajectory_controller</exec_depend>
+  <exec_depend>parallel_gripper_controller</exec_depend>
+  <exec_depend>percipio_camera</exec_depend>
+  <exec_depend>deft_controllers</exec_depend>
+  <exec_depend>piper_moveit_config</exec_depend>
+  <exec_depend>piper_description</exec_depend>
+  <exec_depend>piper_hardware</exec_depend>
+  <exec_depend>deft_skills</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <!-- record.launch.py: the recorder node and its MCAP storage. -->
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
+  <exec_depend>rosbag2_transport</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>xacro</exec_depend>
+
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>ament_index_python</test_depend>
+  <test_depend>deft_robot</test_depend>
+  <test_depend>python3-yaml</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

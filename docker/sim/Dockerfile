@@ -1,5 +1,5 @@
 # The simulator image: Isaac Sim 6.2 with Isaac Lab 3.0 for training. The scene (sim/) and the
-# tasks (lab/) are mounted at /piper-stack, never copied in. Isaac Sim talks to the Lyrical stack
+# tasks (lab/) are mounted at /deft, never copied in. Isaac Sim talks to the Lyrical stack
 # over DDS through its bundled Jazzy bridge. Not published: built where it runs.
 ARG BASE_IMAGE=nvcr.io/nvidia/isaac-sim:6.2.0.1
 FROM ${BASE_IMAGE}
@@ -46,6 +46,6 @@ RUN mkdir -p /isaac-sim/kit/cache /isaac-sim/kit/logs /isaac-sim/kit/data /home/
     && chmod 1777 /isaac-sim/kit/cache /isaac-sim/kit/logs /isaac-sim/kit/data /home/sim /var/cache/hub \
     && chmod 755 /isaac-sim
 
-WORKDIR /piper-stack
+WORKDIR /deft
 ENTRYPOINT []
 CMD ["sleep", "infinity"]

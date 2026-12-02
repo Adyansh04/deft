@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the piper-stack dev container and the everyday commands inside it.
+# Runs the deft dev container and the everyday commands inside it.
 #
 #   ./scripts/manage.sh <command> [args]     (help lists the commands)
 set -euo pipefail
@@ -22,10 +22,11 @@ DEV_IMAGE_TAG="$("${ROOT}/scripts/dev-image-tag.sh")"
 export HOST_UID HOST_GID DEV_IMAGE_TAG
 
 # Our packages: the vendored ones are neither tested nor linted here.
-readonly OUR_PACKAGES='^piper_'
+# The stack's packages: the core's deft_* and each robot's own (the Piper's piper_*).
+readonly OUR_PACKAGES='^(deft|piper)_'
 
 # Before every command in the container: ROS, then the workspace once it is built.
-readonly IN_WORKSPACE='source /opt/ros/lyrical/setup.bash && cd /piper-stack/ros_ws && if [[ -f install/setup.bash ]]; then source install/setup.bash; fi'
+readonly IN_WORKSPACE='source /opt/ros/lyrical/setup.bash && cd /deft/ros_ws && if [[ -f install/setup.bash ]]; then source install/setup.bash; fi'
 
 usage() {
     cat <<EOF
@@ -42,12 +43,12 @@ Usage: $0 <command> [args]
 EOF
 }
 
-# Our C++: the piper_* packages, never the vendored ones.
+# Our C++: the core and the robots, never the vendored packages.
 format_sources() {
     # shellcheck disable=SC2016 # expanded in the container
     in_container bash -c '
         shopt -s globstar nullglob
-        files=(/piper-stack/ros_ws/src/piper_*/**/*.{hpp,cpp})
+        files=(/deft/ros_ws/src/{core,robots}/**/*.{hpp,cpp})
         clang-format --style=file -i "${files[@]}"
         echo "formatted ${#files[@]} files"
     '
@@ -56,7 +57,7 @@ format_sources() {
 # The image CI published for this checkout's docker/dev, pulled once; built here when there is
 # none yet or when this user's IDs differ from the published image's 1000:1000.
 ensure_image() {
-    if docker image inspect "ghcr.io/adyansh04/piper-stack-dev:${DEV_IMAGE_TAG}" >/dev/null 2>&1; then
+    if docker image inspect "ghcr.io/adyansh04/deft-dev:${DEV_IMAGE_TAG}" >/dev/null 2>&1; then
         return
     fi
     if [[ "${HOST_UID}:${HOST_GID}" == 1000:1000 ]] && docker compose pull "${SERVICE}"; then
@@ -70,13 +71,15 @@ lint() {
     # shellcheck disable=SC2016 # expanded in the container
     in_container bash -c '
         status=0
-        for db in build/piper_*/compile_commands.json; do
+        for db in build/deft_*/compile_commands.json build/piper_*/compile_commands.json; do
+            [[ -f "${db}" ]] || continue
             pkg=$(basename "$(dirname "${db}")")
-            run-clang-tidy -p "build/${pkg}" -j 4 -quiet "/piper-stack/ros_ws/src/${pkg}/" \
+            src=$(colcon list --packages-select "${pkg}" --paths-only)
+            run-clang-tidy -p "build/${pkg}" -j 4 -quiet "/deft/ros_ws/${src}/" \
                 >"build/${pkg}/clang-tidy.log" 2>&1 || { status=1; grep -E "(warning|error):" "build/${pkg}/clang-tidy.log"; }
         done
-        ruff check /piper-stack || status=1
-        shellcheck -x -P SCRIPTDIR /piper-stack/scripts/*.sh /piper-stack/scripts/*/*.sh || status=1
+        ruff check /deft || status=1
+        shellcheck -x -P SCRIPTDIR /deft/scripts/*.sh /deft/scripts/*/*.sh || status=1
         exit "${status}"
     '
 }
@@ -106,7 +109,7 @@ run_tests() {
         colcon test "$@" --return-code-on-test-failure --event-handlers console_direct+
         status=$?
         colcon test-result --verbose
-        python3 -m pytest -q -p no:cacheprovider /piper-stack/sim/test || status=1
+        python3 -m pytest -q -p no:cacheprovider /deft/sim/test || status=1
         exit "${status}"
     ' bash "${select[@]}"
 }

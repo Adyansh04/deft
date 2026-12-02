@@ -14,8 +14,9 @@ robots that can do it. Two-arm robots are planned for in the layout.
 | AgileX Piper: 6 DoF, parallel gripper, Percipio GM461-E1 wrist camera | In use, in Isaac Sim and on the real arm |
 | Kinova Gen3: 7 DoF, Robotiq 2F-85 gripper | Planned |
 
-The packages still carry the `piper_` prefix; they become `deft_` as the core is separated from the
-Piper ([Architecture](docs/ARCHITECTURE.md)).
+The core's packages (`ros_ws/src/core/deft_*`) name no robot; each robot's packages live in
+`ros_ws/src/robots/<robot>/` under its own name, the Piper's as `piper_*`
+([Architecture](docs/ARCHITECTURE.md)).
 
 ## Run
 
@@ -49,8 +50,8 @@ world and the camera.
 ./scripts/run/sim.sh mission
 ```
 
-adds SAM 3.1, GraspGenX, the pick and place skills (`piper_skills`) and the behaviour tree executor
-(`piper_bt`), with a pane that sends a `PickAndPlace` run (the red cube to the table's left third)
+adds SAM 3.1, GraspGenX, the pick and place skills (`deft_skills`) and the behaviour tree executor
+(`deft_bt`), with a pane that sends a `PickAndPlace` run (the red cube to the table's left third)
 each time Enter is pressed. `./scripts/run/real.sh mission enable:=true` does the same on the real
 arm; any motion there needs the operator at the arm.
 
@@ -66,7 +67,7 @@ authentication, so keep it on a trusted network. On the real arm everything runs
 
 ### Datasets with LeRobot
 
-[`piper_lerobot`](ros_ws/src/piper_lerobot/README.md) connects LeRobot to the stack: an operator
+[`deft_lerobot`](ros_ws/src/core/deft_lerobot/README.md) connects LeRobot to the stack: an operator
 drives the arm with the keyboard jog while `lerobot-record` records the joint positions, the
 commanded positions and the wrist image into a local LeRobot dataset; a LeRobot policy's joint
 targets go through MoveIt Servo, which checks them for collisions and joint limits.
@@ -74,7 +75,7 @@ targets go through MoveIt Servo, which checks them for collisions and joint limi
 ### Training a policy
 
 [`lab/`](lab/README.md) trains a reach policy in Isaac Lab on the simulator's own arm and exports
-it to ONNX; `bringup.launch.py policy:=<file>` loads it into `piper_controllers`' policy
+it to ONNX; `bringup.launch.py policy:=<file>` loads it into `deft_controllers`' policy
 controller, which takes over from the trajectory controller and moves the tool to target poses.
 
 ### Recording and plots
@@ -110,6 +111,6 @@ Each package's README (under `ros_ws/src/`) lists its nodes, topics, parameters 
   framework (`docker/sim`).
 - [SAM 3.1](https://github.com/facebookresearch/sam3) by Meta (SAM License) and
   [GraspGenX](https://github.com/NVlabs/GraspGenX) by NVIDIA (Apache 2.0): segmentation and grasp
-  generation in `piper_perception`.
+  generation in `deft_perception`.
 - [LeRobot](https://github.com/huggingface/lerobot) by Hugging Face (Apache 2.0): datasets and
-  policies, through `piper_lerobot`.
+  policies, through `deft_lerobot`.

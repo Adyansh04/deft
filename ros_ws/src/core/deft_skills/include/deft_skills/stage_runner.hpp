@@ -1,0 +1,305 @@
+#pragma once
+
+#include <chrono>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <Eigen/Geometry>
+#include <deft_msgs/srv/allow_contacts.hpp>
+#include <deft_msgs/srv/attach_part.hpp>
+#include <rclcpp/rclcpp.hpp>
+
+#include "deft_skills/arm_motion.hpp"
+#include "deft_skills/scene_client.hpp"
+#include "deft_skills/task_stages.hpp"
+
+namespace deft_skills
+{
+
+/**
+ * @brief How a task's stages are run.
+ */
+struct StageSettings
+{
+    /**
+     * @brief The node keeping the task's parts in MoveIt's scene (task_scene), whose `attach` and
+     * `allow_contacts` services the stages call.
+     */
+    std::string scene_node{"/task_scene"};
+
+    /**
+     * @brief The robot links a held part may touch: the gripper's.
+     */
+    std::vector<std::string> touch_links;
+
+    /**
+     * @brief Each finger's travel when closed, and the effort it closes with (the gripper
+     * controller's units).
+     */
+    double closed_m{0.0};
+    double effort{1.0};
+
+    /**
+     * @brief A finger that stops at or below this travel holds nothing, metres.
+     */
+    double held_min_m{0.002};
+
+    /**
+     * @brief Once the fingers stop on a part they are sent this much further in, metres: a squeeze
+     * within the finger drives' force limit, so they keep the part centred between them.
+     */
+    double squeeze_m{0.003};
+
+    /**
+     * @brief How far above a grasp the fingers come down from, and how far a grasped part is
+     * lifted, metres.
+     */
+    double pregrasp_m{0.06};
+    double lift_m{0.06};
+
+    /**
+     * @brief Speed scalings, 0 to 1, of the moves onto the mate and of the turns.
+     */
+    double insert_velocity_scale{0.1};
+    double turn_velocity_scale{0.6};
+
+    /**
+     * @brief The largest turn of one straight move of a twist, radians.
+     */
+    double max_turn_step_rad{1.5708};
+
+    /**
+     * @brief The joint that turns the TCP about its z, and how far from its limits a screw stops
+     * to regrasp, radians.
+     */
+    std::string wrist_joint;
+    double wrist_margin_rad{0.15};
+
+    /**
+     * @brief How long MoveIt's scene takes to show a part where it was last measured.
+     */
+    std::chrono::milliseconds scene_settle{300};
+
+    /**
+     * @brief How a screw follows its thread: the turn of each move, radians; how far below the
+     * height its thread gives it the part is pressed, and how near its seat it counts as seated,
+     * metres; and how many turns beyond its thread's it may take to find the thread's start.
+     */
+    double screw_step_rad{0.785};
+    double screw_preload_m{0.0005};
+    double screw_seated_m{0.0005};
+    double screw_search_turns{1.5};
+
+    /**
+     * @brief How long a released part settles before its pose is checked, and how far from its
+     * goal it may end: metres, and radians about any axis.
+     */
+    std::chrono::milliseconds settle{1000};
+    double goal_tolerance_m{0.003};
+    double goal_tolerance_rad{0.35};
+
+    /**
+     * @brief The longest wait for task_scene's services.
+     */
+    std::chrono::milliseconds service_timeout{3000};
+};
+
+/**
+ * @class StageRunner
+ * @brief Runs the stages of a task (`task.yaml`) with the arm, through MoveIt.
+ * @details A stage takes its part where MoveIt's scene has it (task_scene keeps the parts' poses
+ * there), grasps it with the grasp of its symmetry that the arm reaches at the part and above its
+ * mate (a screw may start up to a turn higher up its thread for that) and lifts it. It then looks
+ * where the part sits in the fingers (in the scene, let go of for a moment) and brings it, not
+ * the grasp, above its mate and down onto it in a straight line. A screw then turns the part in straight moves of
+ * `screw_step_rad` from where MoveIt's scene sees it, pressed a little below the height its thread
+ * gives it, so the thread sets the descent, until it is seated; whenever the wrist nears its limit
+ * the fingers let go, the wrist turns back half a turn and the fingers take the part again at
+ * the grasp's height on it. A twist turns the part in place in moves of at most
+ * `max_turn_step_rad`. An insert with a guide (InsertGuide) goes its last millimetres in moves from
+ * where the scene sees the part, searching round the axis where it sticks. The
+ * fingers let go, the arm rises and the part's pose is checked against its goal. The fingers may
+ * touch the part, and the stage's contacts are allowed, only while the stage runs; the part and
+ * the fingers may touch what the part rests on until it is lifted.
+ *
+ * @note Every call blocks until done and must come from a thread that no executor of the node
+ * runs on; the services' answers come on the callback group given at construction.
+ */
+class StageRunner
+{
+public:
+    /**
+     * @brief Called with each phase a stage enters.
+     */
+    using Phase = std::function<void(const char *)>;
+
+    /**
+     * @brief Returns true once the stage is to stop.
+     */
+    using Cancelled = std::function<bool()>;
+
+    /**
+     * @brief Offers the stages of a task.
+     *
+     * @param[in] node The node that calls task_scene's services.
+     * @param[in] group A callback group that answers the services while a stage runs.
+     * @param[in] scene MoveIt's planning scene, where the parts are.
+     * @param[in] stages The task's stages.
+     * @param[in] settings Services, gripper, speeds and tolerances.
+     */
+    StageRunner(
+        rclcpp::Node & node,
+        const rclcpp::CallbackGroup::SharedPtr & group,
+        std::shared_ptr<const SceneClient> scene,
+        std::vector<Stage> stages,
+        StageSettings settings);
+
+    /**
+     * @brief Runs one stage.
+     *
+     * @param[in] motion The arm and the gripper.
+     * @param[in] name The stage's name.
+     * @param[in] phase Told each phase the stage enters.
+     * @param[in] cancelled Asked between moves whether to stop.
+     *
+     * @return How far the part ended from its goal, metres, or why the stage failed.
+     */
+    [[nodiscard]] std::expected<double, std::string> run(
+        ArmMotion & motion,
+        const std::string & name,
+        const Phase & phase,
+        const Cancelled & cancelled);
+
+private:
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    using Status = std::expected<void, std::string>;
+
+    // Contacts allowed while a stage runs, forbidden again when it ends however it ends.
+    class AllowedContacts
+    {
+    public:
+        explicit AllowedContacts(StageRunner & runner);
+        ~AllowedContacts();
+        AllowedContacts(const AllowedContacts &) = delete;
+        AllowedContacts & operator=(const AllowedContacts &) = delete;
+        AllowedContacts(AllowedContacts &&) = delete;
+        AllowedContacts & operator=(AllowedContacts &&) = delete;
+        Status add(const Pairs & pairs);
+        Status remove(const Pairs & pairs);
+
+    private:
+        StageRunner & runner_;
+        Pairs pairs_;
+    };
+
+    struct Grasp
+    {
+        Eigen::Isometry3d in_part;
+        JointValues pregrasp;
+        // Where on the path the motion starts, as partOnMate's share: above 1 a screw starts
+        // higher up the thread, which turns the part to where the wrist reaches it.
+        double start_left{1.0};
+    };
+
+    [[nodiscard]] std::expected<Grasp, std::string> pick(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & part,
+        const Eigen::Isometry3d & mate,
+        const Phase & phase,
+        const Cancelled & cancelled) const;
+    // The grasp as the part now sits in the fingers, measured in the scene.
+    [[nodiscard]] std::expected<Grasp, std::string> inHand(
+        ArmMotion & motion, const Stage & stage, Grasp grasp) const;
+    [[nodiscard]] Status place(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & mate,
+        const Grasp & grasp,
+        AllowedContacts & allowed,
+        const Phase & phase,
+        const Cancelled & cancelled) const;
+    [[nodiscard]] std::expected<double, std::string> check(const Stage & stage) const;
+    [[nodiscard]] std::expected<Grasp, std::string> chooseGrasp(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & part,
+        const Eigen::Isometry3d & mate) const;
+    [[nodiscard]] Status turn(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & mate,
+        const Eigen::Isometry3d & grasp,
+        double from,
+        double to) const;
+    [[nodiscard]] Status screw(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & mate,
+        const Eigen::Isometry3d & grasp,
+        double from,
+        const Phase & phase,
+        const Cancelled & cancelled) const;
+    // Lets go, turns the wrist back half a turn, takes the part again; returns the TCP's new pose
+    // on the part as onSeat gives it.
+    [[nodiscard]] std::expected<Eigen::Isometry3d, std::string> regrasp(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & seat,
+        const JointValues & joints,
+        double wrist_sign) const;
+    // The part as the scene now has it, upright on its seat's axis: its height and turn there.
+    [[nodiscard]] std::expected<Eigen::Isometry3d, std::string> onSeat(
+        const Stage & stage, const Eigen::Isometry3d & seat) const;
+    // The part as the scene now has it, once settled, in a frame.
+    [[nodiscard]] std::expected<Eigen::Isometry3d, std::string> seen(
+        const Stage & stage, const Eigen::Isometry3d & frame) const;
+    // How a guided insert aims: the TCP's pose on the part, and the offset across the axis, in
+    // the goal's frame, that the arm's moves are given to land the part where it is meant to be.
+    struct Aim
+    {
+        Eigen::Isometry3d held;
+        Eigen::Vector3d correction{Eigen::Vector3d::Zero()};
+    };
+    // Aligns a guided insert's part out of contact (on `off`), adding each miss to the aim.
+    [[nodiscard]] std::expected<Aim, std::string> alignGuided(
+        ArmMotion & motion,
+        const Stage & stage,
+        const InsertGuide & guide,
+        const Eigen::Isometry3d & goal,
+        const Eigen::Vector3d & off,
+        Aim aim) const;
+    // Moves the held part to `left_m` from its goal along the axis and `off` across it, turned
+    // onto the goal of its symmetry nearest how it sits.
+    [[nodiscard]] Status moveGuided(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & goal,
+        const Eigen::Isometry3d & in_goal,
+        double left_m,
+        const Eigen::Vector3d & off,
+        const Eigen::Isometry3d & held) const;
+    [[nodiscard]] Status guided(
+        ArmMotion & motion,
+        const Stage & stage,
+        const InsertGuide & guide,
+        const Eigen::Isometry3d & mate,
+        const Eigen::Isometry3d & lifted,
+        const Cancelled & cancelled) const;
+    [[nodiscard]] Status close(ArmMotion & motion) const;
+    [[nodiscard]] Status allow(const Pairs & pairs, bool allowed) const;
+    [[nodiscard]] Status attach(const std::string & part, bool attach) const;
+
+    std::shared_ptr<const SceneClient> scene_;
+    std::vector<Stage> stages_;
+    StageSettings settings_;
+    rclcpp::Logger logger_;
+    rclcpp::Client<deft_msgs::srv::AttachPart>::SharedPtr attach_client_;
+    rclcpp::Client<deft_msgs::srv::AllowContacts>::SharedPtr allow_client_;
+};
+
+}  // namespace deft_skills

@@ -14,11 +14,11 @@
 # A teardown carries on past failures, so only -u: each step checks for itself.
 set -u
 
-readonly CONTAINER=${CONTAINER:-piper-dev}
+readonly CONTAINER=${CONTAINER:-deft-dev}
 
 # From the host, re-run inside the container: a host sweep would ask the host's own ROS for a
 # node list and report clean while the container is still full.
-if [[ ! -d /piper-stack/ros_ws ]]; then
+if [[ ! -d /deft/ros_ws ]]; then
     if ! command -v docker >/dev/null 2>&1; then
         echo "Not in the container and docker is not on PATH." >&2
         exit 1
@@ -79,7 +79,7 @@ done
 set +u
 # shellcheck disable=SC1091 # sourced inside the container
 source /opt/ros/lyrical/setup.bash
-[[ -f /piper-stack/ros_ws/install/setup.bash ]] && source /piper-stack/ros_ws/install/setup.bash
+[[ -f /deft/ros_ws/install/setup.bash ]] && source /deft/ros_ws/install/setup.bash
 set -u
 # The daemon keeps reporting nodes that are gone; restart it so the check below is real.
 ros2 daemon stop >/dev/null 2>&1

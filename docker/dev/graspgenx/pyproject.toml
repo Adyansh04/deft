@@ -1,4 +1,4 @@
-# The Python 3.12 environment of the GraspGenX server (piper_perception/graspgenx), installed at
+# The Python 3.12 environment of the GraspGenX server (deft_perception/graspgenx), installed at
 # /opt/graspgenx-venv by the Dockerfile from this file and its lock. GraspGenX (NVlabs, Apache 2.0)
 # needs Python < 3.13 for its torch, so it cannot run on Lyrical's Python 3.14.
 [project]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time host setup for piper-stack, run with sudo rights: each step prints what it changes.
+# One-time host setup for deft, run with sudo rights: each step prints what it changes.
 #
 #   ./scripts/setup-host.sh can [serial] [name]   name the arm's USB-CAN adapter by its serial
 #                                                 (default can_follower) and bring it up at

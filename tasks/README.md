@@ -48,7 +48,7 @@ Each stage names its `part` (whose goal is `in` another part, its mate) and give
 | `goal_tolerance` | `{position_m, angle_deg}`: how far from its goal the part may end (default: the skills' `task.goal_tolerance_*`). |
 | `contacts` | Pairs of parts or robot links that may touch while the stage runs. |
 
-`piper_skills`' `run_stage` runs a stage on the arm through MoveIt.
+`deft_skills`' `run_stage` runs a stage on the arm through MoveIt.
 
 The simulator turns a task into USD files once per change of the task (`sim/task_usd.py`, cached
 in `data/sim/tasks/`): each part with its collision for PhysX and Newton, its mass properties from
@@ -63,7 +63,7 @@ parts that touch the fixture use `sdf`. `TASK=<name>` puts a task's parts in the
 views and the overhead camera's (`sim/config/sim.yaml`). In the sim container:
 
 ```bash
-/isaac-sim/python.sh /piper-stack/sim/preview.py --task /piper-stack/tasks/assembly --state goal --out /piper-stack/data/preview/assembly
+/isaac-sim/python.sh /deft/sim/preview.py --task /deft/tasks/assembly --state goal --out /deft/data/preview/assembly
 ```
 
 `--state start` lets the parts settle where they start; `goal` holds them where they end. A task

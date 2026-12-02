@@ -5,8 +5,8 @@ the light and the arm in the task's preview pose. Places the task's parts at a s
 lets them settle (dynamic parts stay where they are put in the goal state), then renders the task's
 preview views and the overhead camera's view. Run inside the sim image:
 
-    /isaac-sim/python.sh /piper-stack/sim/preview.py --task /piper-stack/tasks/assembly \
-        --state goal --out /piper-stack/data/preview/assembly
+    /isaac-sim/python.sh /deft/sim/preview.py --task /deft/tasks/assembly \
+        --state goal --out /deft/data/preview/assembly
 
 Python because Isaac Sim's scripting API is Python.
 """
@@ -195,7 +195,7 @@ def main() -> None:
     parser.add_argument('--task', type=Path, required=True, help="The task's directory")
     parser.add_argument('--state', choices=('start', 'goal'), default='start')
     parser.add_argument('--out', type=Path, required=True, help='Directory for the PNG files')
-    parser.add_argument('--config', default='/piper-stack/sim/config/sim.yaml')
+    parser.add_argument('--config', default='/deft/sim/config/sim.yaml')
     parser.add_argument('--settle-s', type=float, default=2.0, help='Simulation time to settle')
     # SDF collision of the parts runs on the GPU pipeline.
     parser.add_argument('--device', default='cuda')
