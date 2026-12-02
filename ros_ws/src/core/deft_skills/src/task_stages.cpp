@@ -156,6 +156,7 @@ Stage parseStage(const YAML::Node & node, const YAML::Node & scene, const std::s
             .align_m = positive(guide, "align_m", at),
             .align_rad = positive(guide, "align_deg", at) * kDegToRad,
             .spiral_m = positive(guide, "spiral_m", at),
+            .turn_rad = guide["turn_deg"] ? positive(guide, "turn_deg", at) * kDegToRad : 0.0,
             .tries = static_cast<int>(positive(guide, "tries", at)),
         };
     }
@@ -262,6 +263,12 @@ Eigen::Vector3d searchOffset(const Stage & stage, const InsertGuide & guide, int
     const double angle_rad = attempt * kGoldenAngleRad;
     const double radius_m = guide.spiral_m * std::sqrt(static_cast<double>(attempt) / guide.tries);
     return radius_m * ((std::cos(angle_rad) * across_u) + (std::sin(angle_rad) * across_v));
+}
+
+double searchTurn(const InsertGuide & guide, int attempt)
+{
+    const int steps = (attempt + 1) / 2;
+    return (attempt % 2 == 1 ? steps : -steps) * guide.turn_rad;
 }
 
 std::vector<Eigen::Isometry3d> stageGrasps(const Stage & stage)

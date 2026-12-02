@@ -57,6 +57,12 @@ Eigen::Isometry3d goalTurn(const Stage & stage, const Eigen::Isometry3d & in_goa
     return turn;
 }
 
+/// A turn of a part about its approach axis, in its own frame.
+Eigen::Isometry3d turnedAbout(const Stage & stage, double turn_rad)
+{
+    return Eigen::Isometry3d(Eigen::AngleAxisd(turn_rad, stage.approach_axis));
+}
+
 /// A part's pose backed off from its mate along the stage's approach axis.
 Eigen::Isometry3d backedOff(const Stage & stage, const Eigen::Isometry3d & pose, double distance_m)
 {
@@ -695,11 +701,17 @@ StageRunner::Status StageRunner::guided(
             const double to_m = std::max(0.0, left_m - guide.step_m) - guide.push_m;
             // A move that cannot be planned counts as one that gained nothing: the next look
             // backs out and tries again.
-            const auto moved =
-                settings_.guarded
-                    ? pushGuided(motion, stage, goal, left_m - to_m, tared)
-                    : moveGuided(
-                          motion, stage, goal, *in_goal, to_m, off + aim->correction, aim->held);
+            const auto moved = settings_.guarded
+                                   ? pushGuided(motion, stage, goal, left_m - to_m, tared)
+                                   : moveGuided(
+                                         motion,
+                                         stage,
+                                         goal,
+                                         *in_goal,
+                                         to_m,
+                                         off + aim->correction,
+                                         aim->held,
+                                         aim->turn_rad);
             if (!moved)
             {
                 RCLCPP_WARN(logger_, "A guided move failed: %s", moved.error().c_str());
@@ -717,10 +729,19 @@ StageRunner::Status StageRunner::guided(
                     1000.0 * left_m,
                     guide.tries));
         }
-        // Back out to the start, align again and come in at the next point of a spiral.
+        // Back out to the start, align again and come in at the next point of a spiral, turned
+        // by the next of the search's turns.
         off = searchOffset(stage, guide, tries);
+        aim->turn_rad = searchTurn(guide, tries);
         aim = moveGuided(
-                  motion, stage, goal, *in_goal, guide.from_m, off + aim->correction, aim->held)
+                  motion,
+                  stage,
+                  goal,
+                  *in_goal,
+                  guide.from_m,
+                  off + aim->correction,
+                  aim->held,
+                  aim->turn_rad)
                   .and_then([&] { return alignGuided(motion, stage, guide, goal, off, *aim); });
         if (!aim)
         {
@@ -751,9 +772,10 @@ std::expected<StageRunner::Aim, std::string> StageRunner::alignGuided(
         }
         const Eigen::Vector3d across =
             in_goal->translation() - (in_goal->translation().dot(axis) * axis) - off;
+        const Eigen::Isometry3d aimed =
+            goalTurn(stage, *in_goal) * turnedAbout(stage, aim.turn_rad);
         const double angle_rad =
-            Eigen::AngleAxisd(goalTurn(stage, *in_goal).linear().transpose() * in_goal->linear())
-                .angle();
+            Eigen::AngleAxisd(aimed.linear().transpose() * in_goal->linear()).angle();
         if (across.norm() <= guide.align_m && angle_rad <= guide.align_rad)
         {
             return aim;
@@ -766,7 +788,14 @@ std::expected<StageRunner::Aim, std::string> StageRunner::alignGuided(
         // the misses add up into the aim.
         aim.correction -= across;
         if (auto moved = moveGuided(
-                motion, stage, goal, *in_goal, guide.from_m, off + aim.correction, aim.held);
+                motion,
+                stage,
+                goal,
+                *in_goal,
+                guide.from_m,
+                off + aim.correction,
+                aim.held,
+                aim.turn_rad);
             !moved)
         {
             RCLCPP_WARN(logger_, "An aligning move failed: %s", moved.error().c_str());
@@ -784,11 +813,14 @@ StageRunner::Status StageRunner::moveGuided(
     const Eigen::Isometry3d & in_goal,
     double left_m,
     const Eigen::Vector3d & off,
-    const Eigen::Isometry3d & held) const
+    const Eigen::Isometry3d & held,
+    double turn_rad) const
 {
     Eigen::Isometry3d target = goal;
     target.translate((left_m * stage.approach_axis) + off);
-    return motion.linear(target * goalTurn(stage, in_goal) * held, settings_.insert_velocity_scale);
+    return motion.linear(
+        target * goalTurn(stage, in_goal) * turnedAbout(stage, turn_rad) * held,
+        settings_.insert_velocity_scale);
 }
 
 StageRunner::Status StageRunner::pushGuided(

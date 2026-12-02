@@ -29,8 +29,9 @@ enum class StageMotion : std::uint8_t
  * goal's axis from where it is seen, the grasp taken as the fingers hold it then, until it is
  * within `align_m` and `align_rad`. Each move then goes `step_m` deeper and presses `push_m`
  * further. A move that gains less than half a step backs out to `from_m`, aligns again and comes
- * in at the next point of a spiral round the axis, up to `spiral_m` off it; after `tries` of those
- * the stage fails. Metres and radians.
+ * in at the next point of a spiral round the axis, up to `spiral_m` off it, turned about the axis
+ * by the next of `turn_rad`, -`turn_rad`, 2 `turn_rad`, ... (teeth that must find their gaps);
+ * after `tries` of those the stage fails. Metres and radians.
  */
 struct InsertGuide
 {
@@ -41,6 +42,8 @@ struct InsertGuide
     double align_m{0.0};
     double align_rad{0.0};
     double spiral_m{0.0};
+    /// The step of the turns tried about the axis; 0: the part is never turned off its goal.
+    double turn_rad{0.0};
     int tries{0};
 };
 
@@ -137,6 +140,15 @@ struct Stage
  */
 [[nodiscard]] Eigen::Vector3d searchOffset(
     const Stage & stage, const InsertGuide & guide, int attempt);
+
+/**
+ * @brief How far a guided insert turns its part off the goal about the approach axis on a try.
+ * @details Steps of `guide.turn_rad` either way, the smallest first: 1, -1, 2, -2 ... steps.
+ * @param[in] guide The stage's guide.
+ * @param[in] attempt The try, 1 to `guide.tries`.
+ * @return The turn, radians.
+ */
+[[nodiscard]] double searchTurn(const InsertGuide & guide, int attempt);
 
 /**
  * @brief The grasps that hold a stage's part: the grasp, turned by each step of its symmetry.

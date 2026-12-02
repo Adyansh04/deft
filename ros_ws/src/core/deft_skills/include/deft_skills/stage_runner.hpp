@@ -269,12 +269,14 @@ private:
     // The part as the scene now has it, once settled, in a frame.
     [[nodiscard]] std::expected<Eigen::Isometry3d, std::string> seen(
         const Stage & stage, const Eigen::Isometry3d & frame) const;
-    // How a guided insert aims: the TCP's pose on the part, and the offset across the axis, in
-    // the goal's frame, that the arm's moves are given to land the part where it is meant to be.
+    // How a guided insert aims: the TCP's pose on the part, the offset across the axis, in the
+    // goal's frame, that the arm's moves are given to land the part where it is meant to be, and
+    // the turn about the axis the search is trying.
     struct Aim
     {
         Eigen::Isometry3d held;
         Eigen::Vector3d correction{Eigen::Vector3d::Zero()};
+        double turn_rad{0.0};
     };
     // Aligns a guided insert's part out of contact (on `off`), adding each miss to the aim.
     [[nodiscard]] std::expected<Aim, std::string> alignGuided(
@@ -285,7 +287,7 @@ private:
         const Eigen::Vector3d & off,
         Aim aim) const;
     // Moves the held part to `left_m` from its goal along the axis and `off` across it, turned
-    // onto the goal of its symmetry nearest how it sits.
+    // onto the goal of its symmetry nearest how it sits and then `turn_rad` about the axis.
     [[nodiscard]] Status moveGuided(
         ArmMotion & motion,
         const Stage & stage,
@@ -293,7 +295,8 @@ private:
         const Eigen::Isometry3d & in_goal,
         double left_m,
         const Eigen::Vector3d & off,
-        const Eigen::Isometry3d & held) const;
+        const Eigen::Isometry3d & held,
+        double turn_rad) const;
     // Pushes the held part `distance_m` further onto its mate along the axis by a guarded move,
     // stopping on force; `keep_tare` keeps the descent's first tare, taken out of contact.
     [[nodiscard]] Status pushGuided(

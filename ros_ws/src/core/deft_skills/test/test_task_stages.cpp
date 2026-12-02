@@ -146,7 +146,13 @@ TEST(TaskStages, AnInsertMayGoItsLastMillimetresGuided)
     EXPECT_NEAR(read.align_m, 0.0001, 1e-12);
     EXPECT_NEAR(read.align_rad, 0.5 * std::numbers::pi / 180.0, 1e-12);
     EXPECT_NEAR(read.spiral_m, 0.0008, 1e-12);
+    EXPECT_NEAR(read.turn_rad, 0.0, 1e-15);
     EXPECT_EQ(read.tries, 12);
+    const std::string turning = guide.substr(0, guide.size() - 2) + ", turn_deg: 2}}";
+    EXPECT_NEAR(
+        parseStages(withStage(ring + ", motion: insert" + turning))[0].guide->turn_rad,
+        2.0 * std::numbers::pi / 180.0,
+        1e-12);
     EXPECT_FALSE(parseStages(withStage(ring + ", motion: insert}"))[0].guide.has_value());
     EXPECT_THROW(
         (void)parseStages(withStage(ring + ", motion: twist, twist_deg: 30" + guide)),
@@ -192,6 +198,17 @@ TEST(TaskStages, ASearchSpiralsOutAcrossTheApproachAxis)
         EXPECT_NEAR(off.norm(), 0.0008 * std::sqrt(attempt / 12.0), 1e-12);
     }
     EXPECT_GT((searchOffset(plug, guide, 1) - searchOffset(plug, guide, 2)).norm(), 1e-4);
+}
+
+TEST(TaskStages, ASearchTurnsEitherWaySmallestFirst)
+{
+    const InsertGuide guide{.turn_rad = 0.05, .tries = 6};
+    const std::vector<double> expected{0.05, -0.05, 0.1, -0.1, 0.15, -0.15};
+    for (int attempt = 1; attempt <= guide.tries; ++attempt)
+    {
+        EXPECT_NEAR(searchTurn(guide, attempt), expected[attempt - 1], 1e-12);
+    }
+    EXPECT_NEAR(searchTurn(InsertGuide{.tries = 4}, 3), 0.0, 1e-15);
 }
 
 TEST(TaskStages, RefusesBadStages)
