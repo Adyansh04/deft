@@ -8,11 +8,13 @@ import numpy as np
 import pytest
 import zmq
 from lerobot_robot_deft import DeftRos, DeftRosConfig
+from lerobot_robot_deft.deft_ros import JOINTS
 from lerobot_teleoperator_deft import DeftStack, DeftStackConfig
 
-MEASURED = np.arange(7, dtype='<f8') / 10
+# The profile's joints and the gripper (conftest.py: deft_robot's test robot).
+MEASURED = np.arange(len(JOINTS), dtype='<f8') / 10
 COMMANDED = MEASURED + 0.5
-EFFORT = np.array([1.5, -2.0, 3.0, 0.0, 0.25, -0.5, np.nan], dtype='<f8')
+EFFORT = np.r_[[1.5, -2.0], np.zeros(len(JOINTS) - 3), [np.nan]].astype('<f8')
 HEIGHT, WIDTH = 2, 3
 IMAGE = np.arange(HEIGHT * WIDTH * 3, dtype=np.uint8)
 # The overhead camera at twice the wrist's size, one colour per 2 x 2 block.
@@ -80,8 +82,8 @@ def test_robot_observes_joints_and_wrist_image(bridge):
     robot = robot_for(bridge)
     observation = robot.get_observation()
     assert set(observation) == set(robot.observation_features)
-    assert observation['joint1.pos'] == pytest.approx(0.0)
-    assert observation['gripper.pos'] == pytest.approx(0.6)
+    assert observation[f'{JOINTS[0]}.pos'] == pytest.approx(0.0)
+    assert observation['gripper.pos'] == pytest.approx(MEASURED[-1])
     assert observation['wrist'].shape == (HEIGHT, WIDTH, 3)
     np.testing.assert_array_equal(observation['wrist'].ravel(), IMAGE)
     robot.disconnect()
@@ -135,7 +137,7 @@ def test_robot_observes_efforts_a_missing_one_as_zero(bridge):
     robot = robot_for(bridge, effort=True)
     observation = robot.get_observation()
     assert set(observation) == set(robot.observation_features)
-    assert observation['joint2.effort'] == pytest.approx(-2.0)
+    assert observation[f'{JOINTS[1]}.effort'] == pytest.approx(-2.0)
     assert observation['gripper.effort'] == 0.0
     robot.disconnect()
 
