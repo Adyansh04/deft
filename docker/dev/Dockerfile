@@ -51,6 +51,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-lyrical-tf2-sensor-msgs \
     && rm -rf /var/lib/apt/lists/*
 
+# The Kinova Gen3's Robotiq 2F-85: Robotiq's description as released for Lyrical. Kinova's own
+# packages (ros2_kortex) are not built for Lyrical.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-lyrical-robotiq-description \
+    && rm -rf /var/lib/apt/lists/*
+
 # CUDA 13 and TensorRT 11 from NVIDIA's Ubuntu 26.04 repository: SAM 3.1 runs as TensorRT
 # engines from C++.
 ARG CUDA_VERSION=13-4
