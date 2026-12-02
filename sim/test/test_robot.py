@@ -42,6 +42,17 @@ def test_the_wrist_camera_rides_on_link6_where_the_urdf_puts_it(urdf: str) -> No
     assert 0.0 < T[2, 3] < 0.2 and np.hypot(T[0, 3], T[1, 3]) > 0.03
 
 
+def test_installed_files_of_known_packages_become_package_urls() -> None:
+    xml = (
+        '<robot name="r"><link name="a"><visual><geometry><mesh filename='
+        '"file:///opt/ros/lyrical/share/robotiq_description/meshes/visual/base.dae"/>'
+        '</geometry></visual></link></robot>'
+    )
+    urls = robot.package_urls(xml, {'robotiq_description': '/deft/data/sim/robotiq_description'})
+    assert 'package://robotiq_description/meshes/visual/base.dae' in urls
+    assert robot.package_urls(xml, {'other': '/x'}) == xml
+
+
 def test_the_physics_rate_is_a_multiple_of_the_render_rate() -> None:
     app = yaml.safe_load(CONFIG.read_text())['app']
     assert app['physics_hz'] % app['render_hz'] == 0
