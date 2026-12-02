@@ -53,7 +53,16 @@ Environment variables before the command:
   gripper's mechanism.
 
 `sim/config/sim.yaml` holds the rates, the world (table, cubes and their friction, the task), the
-cameras, Newton's solver settings and the joint drives, with a comment on each value.
+cameras, Newton's solver settings and the joint drives, with a comment on each value. Another
+robot brings its own file (`sim.py --config`), such as the Kinova Gen3's in `kinova_gen3_bringup`.
+
+A camera's `depth_sensor` section replaces the renderer's aligned depth with a stereo depth camera
+of its own (`sim/depth.py`): rendered from its URDF frame at its own resolution and field of view,
+cut to its minimum and maximum range, with the stereo error that grows with the square of the
+distance (`baseline_m`, `subpixel_px`), rounded to millimetres and published as 16UC1 on its
+`raw_topic`. The same frame registered into the colour camera (each depth pixel fills its footprint,
+the nearest wins) goes to the camera's `depth_topic` with the colour camera's info, as
+`depth_image_proc`'s register node gives it with `fill_upsampling`.
 
 ## What it publishes
 

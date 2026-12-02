@@ -1,6 +1,7 @@
-"""Simulates the Piper in Isaac Sim: the arm and its gripper, driven by the stack over ROS 2.
+"""Simulates a robot in Isaac Sim: the arm and its gripper, driven by the stack over ROS 2.
 
-Run inside the sim image (``scripts/run/sim.sh`` does):
+Run inside the sim image (``scripts/run/sim.sh`` does, for the Piper); another robot's config
+(``--config``) names its URDF, cameras and drives:
 
     /isaac-sim/python.sh /deft/sim/sim.py --config /deft/sim/config/sim.yaml
 

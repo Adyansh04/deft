@@ -287,6 +287,7 @@ def simulate(
     stats: StepStats,
     log,
     stop: threading.Event,
+    depth: sensors.DepthSensor | None = None,
 ) -> None:
     """Run frames until the app closes or stop is set; log the status every status_period_s."""
     status_period_s = cfg['app']['status_period_s']
@@ -304,6 +305,8 @@ def simulate(
                 log.warning(f'Arm articulation view not ready, retrying: {ensure_error}')
         app.update()
         updates += 1
+        if depth is not None:
+            depth.step(SimulationManager.get_simulation_time())
         truth.publish(SimulationManager.get_simulation_time(), arm.valid_sim_view())
         if reset is not None:
             reset.apply(arm.valid_sim_view())
@@ -406,15 +409,29 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         camera = cfg['camera']
         if shadow:
             camera = {**camera, 'namespace': shadow['camera_namespace']}
+        depth = None
         if camera['enabled']:
             body, T = robot.frame_in_body(urdf, camera['frame'])
+            body_path = find_body(stage, '/World/piper', body)
             sensors.add_camera(
-                stage,
-                f'{find_body(stage, "/World/piper", body)}/wrist_camera',
-                T,
-                camera,
-                float(cfg['app']['render_hz']),
+                stage, f'{body_path}/wrist_camera', T, camera, float(cfg['app']['render_hz'])
             )
+            if camera['depth'] and camera['depth_sensor'] is not None:
+                depth_body, T_depth = robot.frame_in_body(urdf, camera['depth_sensor']['frame'])
+                if depth_body != body:
+                    raise ValueError(
+                        f'The depth camera ({depth_body}) and the colour camera ({body}) must '
+                        'sit on one body'
+                    )
+                depth = sensors.DepthSensor(
+                    node,
+                    stage,
+                    f'{body_path}/depth_camera',
+                    T_depth=T_depth,
+                    T_colour=T,
+                    cfg=camera,
+                    render_hz=float(cfg['app']['render_hz']),
+                )
         overhead = cfg['overhead_camera']
         # A twin's overhead view is the real camera's.
         if overhead['enabled'] and not shadow:
@@ -468,7 +485,9 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
             f'({SimulationManager.get_active_physics_engine()}), render {render_hz} Hz, '
             f'real time {cfg["app"]["real_time"]}, articulation {root}'
         )
-        simulate(app, cfg, arm, truth, reset, stats, log, stop)
+        simulate(app, cfg, arm, truth, reset, stats, log, stop, depth)
+        if depth is not None:
+            depth.stop()
         log.info('Shutting down')
     finally:
         app_utils.stop()

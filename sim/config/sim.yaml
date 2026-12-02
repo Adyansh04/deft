@@ -80,8 +80,12 @@ camera:
   namespace: wrist_camera
   color_frame_id: wrist_camera_color_optical_frame
   depth_frame_id: wrist_camera_depth_optical_frame
-  # Colour and depth aligned to it, as the real camera.
+  # Colour and depth aligned to it, as the real camera, on these topics.
   depth: true
+  depth_topic: depth/image_raw
+  depth_info_topic: depth/camera_info
+  # The camera's depth comes aligned from the renderer: no stereo depth model (sensors.DepthSensor).
+  depth_sensor: null
   # The real camera's default mode (camera.launch.py) and its colour camera's focal length there
   # (factory calibration 803.1 px at 1280 x 960). The sim's principal point is centred and its
   # image undistorted; its camera_info says so.
