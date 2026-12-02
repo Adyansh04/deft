@@ -159,12 +159,17 @@ def test_a_missing_checkpoint_is_refused(tmp_path: Path) -> None:
         ServerConfig.from_yaml(write_config(tmp_path, checkpoint_dir=str(tmp_path / 'none')))
 
 
+PIPER = PACKAGE.parents[1] / 'robots/piper'
+
+
+@pytest.mark.skipif(not PIPER.is_dir(), reason="the Piper's gripper lives on robot/piper")
 def test_the_parameter_file_agrees_with_the_node_and_the_robot_description() -> None:
-    server = yaml.safe_load((PACKAGE / 'config/graspgenx_server.yaml').read_text())
+    config = PIPER / 'piper_bringup/config/overrides/graspgenx_server.yaml'
+    server = yaml.safe_load(config.read_text())
     server = server['graspgenx_server']
     assert set(server) == set(BASE) | {'checkpoint_dir'}
     node = yaml.safe_load((PACKAGE / 'config/grasp_generation.yaml').read_text())
     assert node['/**/grasp_generation']['ros__parameters']['server_endpoint'] == server['endpoint']
-    xacro = (PACKAGE.parents[1] / 'robots/piper/piper_description/urdf/piper_arm.xacro').read_text()
+    xacro = (PIPER / 'piper_description/urdf/piper_arm.xacro').read_text()
     tcp = re.search(r'tcp_joint".*?<origin xyz="0 0 ([0-9.]+)"', xacro, re.DOTALL)
     assert tcp is not None and float(tcp.group(1)) == server['tcp_depth_m']

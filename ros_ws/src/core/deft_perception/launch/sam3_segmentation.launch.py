@@ -1,6 +1,6 @@
 """Start the SAM 3.1 segmentation service with its parameter file.
 
-ros2 launch deft_perception sam3_segmentation.launch.py namespace:=piperAA use_sim_time:=true
+ros2 launch deft_perception sam3_segmentation.launch.py namespace:=arm_a use_sim_time:=true
 """
 
 from launch import LaunchDescription

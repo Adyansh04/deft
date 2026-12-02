@@ -1,0 +1,37 @@
+# Keeps the layout: a pull request into robot/<robot> may change only that robot's folder
+# (shared code goes to main), and main holds no robot folder. A pull request from main into a
+# robot branch carries shared code by design and is let through.
+name: guard
+
+on:
+  pull_request:
+    branches: [main, 'robot/**']
+
+permissions:
+  contents: read
+
+jobs:
+  paths:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - env:
+          BASE: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          # HEAD is the merge result, so a pull request that removes a robot folder passes.
+          if [[ "${BASE}" == main ]]; then
+            bad=$(git ls-tree -r --name-only HEAD -- ros_ws/src/robots | head -5)
+            [[ -z "${bad}" ]] || { echo "::error::main holds no robot folder: ${bad}"; exit 1; }
+            exit 0
+          fi
+          [[ "${HEAD_REF}" != main ]] || exit 0
+          folder="ros_ws/src/robots/$(echo "${BASE#robot/}" | tr - _)/"
+          bad=$(git diff --name-only "origin/${BASE}...HEAD" | grep -v "^${folder}" || true)
+          if [[ -n "${bad}" ]]; then
+            echo "::error::A pull request into ${BASE} may change only ${folder}; send these to main:"
+            echo "${bad}"
+            exit 1
+          fi

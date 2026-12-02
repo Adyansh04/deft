@@ -1,0 +1,84 @@
+# Lints, builds and tests every pull request and push, in the dev image (.github/actions/
+# build-test). On a pull request to main: the core alone, then each robot with its folder taken
+# from its branch (robot/<robot>), so a shared change that breaks a robot shows before it merges.
+# On a push to main: the core alone (sync.yml checks each robot as it merges main in). On a robot
+# branch: the core with that robot. Superseded runs are cancelled.
+name: ci
+
+on:
+  pull_request:
+    branches: [main, 'robot/**']
+  push:
+    branches: [main, 'robot/**']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  dev-image:
+    uses: ./.github/workflows/dev-image.yml
+
+  # What to build: the branch's own robot, the core alone on a push to main, else every robot.
+  robots:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        env:
+          BASE: ${{ github.base_ref || github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "${BASE}" == robot/* ]]; then
+            echo "list=[\"${BASE#robot/}\"]" >> "$GITHUB_OUTPUT"
+          elif [[ "${EVENT}" == push ]]; then
+            echo 'list=["core"]' >> "$GITHUB_OUTPUT"
+          else
+            robots=$(git ls-remote --heads "https://github.com/${GITHUB_REPOSITORY}" 'robot/*' |
+              sed 's#.*refs/heads/robot/##' | jq -R . | jq -sc '["core"] + .')
+            echo "list=${robots}" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: [dev-image, robots]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        robot: ${{ fromJson(needs.robots.outputs.list) }}
+    name: check (${{ matrix.robot }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      # On main a robot's folder comes from its branch; the branch name uses -, the folder _.
+      - if: matrix.robot != 'core'
+        name: Take the robot's folder from its branch
+        env:
+          ROBOT: ${{ matrix.robot }}
+        run: |
+          folder="ros_ws/src/robots/${ROBOT//-/_}"
+          if [[ ! -d "${folder}" ]]; then
+            git fetch --depth 1 origin "robot/${ROBOT}"
+            git checkout FETCH_HEAD -- "${folder}"
+          fi
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: ./.github/actions/build-test
+        with:
+          image: ${{ needs.dev-image.outputs.ref }}
+          cache-key: ccache-${{ matrix.robot }}

@@ -9,7 +9,7 @@ lerobot_bridge:
     joint_state_topic: "/joint_states"
     # The recorder's episode marker (std_msgs/String, latched), passed through to the plugins.
     episode_topic: "/lerobot/episode"
-    # MoveIt Servo's joint jog input and command-type switch (piper_moveit_config's servo.yaml).
+    # MoveIt Servo's joint jog input and command-type switch (the robot's MoveIt config's servo.yaml).
     jog_topic: "/servo_node/delta_joint_cmds"
     command_type_service: "/servo_node/switch_command_type"
     # Joint jogs a second; Servo publishes at 100 Hz.

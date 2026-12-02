@@ -1,4 +1,4 @@
-// Prints the piper leaves' TreeNodesModel, the palette Groot2 edits the trees with:
+// Prints the skill leaves' TreeNodesModel, the palette Groot2 edits the trees with:
 // ros2 run deft_bt bt_node_model > groot/deft_bt_nodes.xml
 #include <behaviortree_cpp/bt_factory.h>
 

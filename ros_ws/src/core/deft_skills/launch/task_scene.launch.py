@@ -1,11 +1,12 @@
 """Start task_scene, which keeps MoveIt's planning scene in step with a task's parts.
 
-Needs move_group (piper_bringup with moveit:=true) and the parts' poses (Isaac Sim's sim/objects):
-    ros2 launch deft_skills task_scene.launch.py \
+Needs move_group (the robot's bringup with moveit:=true) and the parts' poses (Isaac Sim's
+sim/objects):
+    ros2 launch deft_skills task_scene.launch.py robot:=piper \
         task_file:=/deft/tasks/assembly/task.yaml use_sim_time:=true
 
 The planning frame, the TCP and the links a held part may touch come from the robot's profile
-(robot_config, the Piper's by default).
+(robot_config, the robot's by default).
 """
 
 from launch import LaunchDescription
@@ -21,6 +22,11 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument(
+                'robot',
+                description="The robot, by its packages' prefix (piper, kinova_gen3): its "
+                '<robot>_bringup holds the robot files below.',
+            ),
+            DeclareLaunchArgument(
                 'task_file',
                 description="The task's task.yaml (tasks/<task>/task.yaml): its parts and meshes.",
             ),
@@ -33,9 +39,14 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 'robot_config',
                 default_value=PathJoinSubstitution(
-                    [FindPackageShare('piper_bringup'), 'config', 'robot.yaml']
+                    [
+                        FindPackageShare([LaunchConfiguration('robot'), '_bringup']),
+                        'config',
+                        'robot.yaml',
+                    ]
                 ),
-                description="The robot's profile (robot.* parameters). Default: the Piper's.",
+                description="The robot's profile (robot.* parameters). Default: "
+                '<robot>_bringup/config/robot.yaml.',
             ),
             Node(
                 package='deft_skills',

@@ -35,8 +35,9 @@ Worth knowing:
 - `endpoint` (server) and `server_endpoint` (node) must be equal; a test checks it. The server has
   no authentication: keep it on localhost or a trusted network.
 - The gripper is described to GraspGenX by its finger sweep volume (`extents_*_m`, `offset_*_m`),
-  taken from GraspGenX's own `piper_hand` description. Grasps come back as poses of the `tcp`
-  link, so `tcp_depth_m` must equal `piper_description`'s `tcp_joint`; a test checks that too.
+  from the robot's `<robot>_bringup/config/overrides/graspgenx_server.yaml` (the Piper's from
+  GraspGenX's own `piper_hand` description). Grasps come back as poses of the `tcp`
+  link, so `tcp_depth_m` must equal the robot description's `tcp_joint` (checked for the Piper).
 - The gripper is symmetric: a grasp turned half a turn about its approach axis is the same grasp.
 
 ## Topics

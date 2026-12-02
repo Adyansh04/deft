@@ -21,9 +21,11 @@ HOST_GID="$(id -g)"
 DEV_IMAGE_TAG="$("${ROOT}/scripts/dev-image-tag.sh")"
 export HOST_UID HOST_GID DEV_IMAGE_TAG
 
-# Our packages: the vendored ones are neither tested nor linted here.
-# The stack's packages: the core's deft_* and each robot's own (the Piper's piper_*).
-readonly OUR_PACKAGES='^(deft|piper)_'
+# The stack's packages: the core's and this branch's robot's. Vendored ones are neither tested nor
+# linted here.
+OUR_PACKAGES="^($(find ros_ws/src -path ros_ws/src/vendor -prune -o -name package.xml \
+    -not -path '*/test/*' -printf '%h\n' | sed 's|.*/||' | paste -sd'|'))$"
+readonly OUR_PACKAGES
 
 # Before every command in the container: ROS, then the workspace once it is built.
 readonly IN_WORKSPACE='source /opt/ros/lyrical/setup.bash && cd /deft/ros_ws && if [[ -f install/setup.bash ]]; then source install/setup.bash; fi'
@@ -71,7 +73,7 @@ lint() {
     # shellcheck disable=SC2016 # expanded in the container
     in_container bash -c '
         status=0
-        for db in build/deft_*/compile_commands.json build/piper_*/compile_commands.json; do
+        for db in build/*/compile_commands.json; do
             [[ -f "${db}" ]] || continue
             pkg=$(basename "$(dirname "${db}")")
             src=$(colcon list --packages-select "${pkg}" --paths-only)

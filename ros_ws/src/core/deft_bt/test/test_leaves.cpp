@@ -29,13 +29,13 @@
 #include <utility>
 #include <vector>
 
-#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <deft_msgs/action/move_arm_to_named_pose.hpp>
 #include <deft_msgs/action/run_tree.hpp>
 #include <deft_msgs/msg/tree_node_status.hpp>
 #include <deft_msgs/msg/tree_status.hpp>
 #include <deft_msgs/srv/control_tree.hpp>
 #include <deft_msgs/srv/place_target.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 
@@ -277,8 +277,7 @@ TEST(Blackboard, ParsesKeyValueEntries)
     EXPECT_EQ(pairs[0].second, "red cube");
     EXPECT_EQ(pairs[1].second, "");
     EXPECT_EQ(pairs[2].second, "b=c");
-    EXPECT_THROW(
-        static_cast<void>(deft_bt::parseBlackboard({"no equals"})), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(deft_bt::parseBlackboard({"no equals"})), std::invalid_argument);
     EXPECT_THROW(static_cast<void>(deft_bt::parseBlackboard({"=value"})), std::invalid_argument);
 }
 

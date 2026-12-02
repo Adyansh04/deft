@@ -8,8 +8,8 @@ Runs in LeRobot's environment beside deft_lerobot's bridge, from this directory:
 
 The marker (the bridge's ``episode_topic``, std_msgs/String) is ``record:<n>:<task>`` while
 episode n runs, then ``keep:<n>`` or ``discard:<n>``; ``end`` stops the recorder. A frame is the
-``piper_ros`` robot's observation and the arm's commanded positions as the action, as
-lerobot-record takes them with a passive robot and the ``piper_stack`` teleoperator.
+``deft_ros`` robot's observation and the arm's commanded positions as the action, as
+lerobot-record takes them with a passive robot and the ``deft_stack`` teleoperator.
 
 Python because LeRobot is Python.
 """
@@ -24,16 +24,16 @@ from pathlib import Path
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.utils.constants import ACTION, OBS_STR
 from lerobot.utils.feature_utils import build_dataset_frame, hw_to_dataset_features
-from lerobot_robot_piper import PiperRos, PiperRosConfig
-from lerobot_robot_piper.piper_ros import JOINTS
+from lerobot_robot_deft import DeftRos, DeftRosConfig
+from lerobot_robot_deft.deft_ros import JOINTS
 
 log = logging.getLogger('record_episodes')
 
 
 def record(args: argparse.Namespace) -> int:
     """Record until args.episodes are kept or the marker says end; return the episodes kept."""
-    robot = PiperRos(
-        PiperRosConfig(endpoint=args.endpoint, passive=True, images=args.images, effort=args.effort)
+    robot = DeftRos(
+        DeftRosConfig(endpoint=args.endpoint, passive=True, images=args.images, effort=args.effort)
     )
     robot.connect()
     features = {

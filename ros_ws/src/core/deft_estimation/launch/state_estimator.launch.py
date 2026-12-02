@@ -1,9 +1,10 @@
 """The arm's contact and grasp estimates: ~/tcp_wrench and ~/grasped of state_estimator.
 
-ros2 launch deft_estimation state_estimator.launch.py
+ros2 launch deft_estimation state_estimator.launch.py robot:=piper
 
 Parameters come in three layers, later wins: config/state_estimator.yaml, the robot's profile
-(robot.yaml) and the robot's overlay for this node; both robot files default to the Piper's.
+(robot.yaml) and the robot's overlay for this node. Both robot files come from the robot's
+bringup (robot:=<prefix>).
 """
 
 from launch import LaunchDescription
@@ -18,6 +19,11 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument(
+                'robot',
+                description="The robot, by its packages' prefix (piper, kinova_gen3): its "
+                '<robot>_bringup holds the robot files below.',
+            ),
+            DeclareLaunchArgument(
                 'use_sim_time',
                 default_value='false',
                 choices=['true', 'false'],
@@ -26,21 +32,27 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'robot_config',
                 default_value=PathJoinSubstitution(
-                    [FindPackageShare('piper_bringup'), 'config', 'robot.yaml']
+                    [
+                        FindPackageShare([LaunchConfiguration('robot'), '_bringup']),
+                        'config',
+                        'robot.yaml',
+                    ]
                 ),
-                description="The robot's profile (robot.* parameters). Default: the Piper's.",
+                description="The robot's profile (robot.* parameters). Default: "
+                '<robot>_bringup/config/robot.yaml.',
             ),
             DeclareLaunchArgument(
                 'robot_overrides',
                 default_value=PathJoinSubstitution(
                     [
-                        FindPackageShare('piper_bringup'),
+                        FindPackageShare([LaunchConfiguration('robot'), '_bringup']),
                         'config',
                         'overrides',
                         'state_estimator.yaml',
                     ]
                 ),
-                description="The robot's values for this node. Default: the Piper's.",
+                description="The robot's values for this node. Default: "
+                '<robot>_bringup/config/overrides/state_estimator.yaml.',
             ),
             Node(
                 package='deft_estimation',

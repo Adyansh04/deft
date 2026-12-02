@@ -1,13 +1,13 @@
 # deft_bt
 
-The Piper's behaviour tree executor ([BehaviorTree.CPP](https://www.behaviortree.dev/) 4). It runs
+The robot's behaviour tree executor ([BehaviorTree.CPP](https://www.behaviortree.dev/) 4). It runs
 one tree at a time through the `run_tree` action: missions such as "pick the red cube and put it in
 the left third", built from one leaf per skill of `deft_skills`, with retries and a way back to
 `ready` when a step fails.
 
 ## Run
 
-With the stack, perception and the skills up (`piper_bringup` with `moveit:=true`,
+With the stack, perception and the skills up (the robot's bringup (`<robot>_bringup`) with `moveit:=true`,
 `deft_perception`, `deft_skills`):
 
 ```bash

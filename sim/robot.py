@@ -41,6 +41,34 @@ def clean_urdf(xml: str) -> str:
     return ET.tostring(root, encoding='unicode')
 
 
+def package_urls(xml: str, packages: dict[str, str]) -> str:
+    """Return the URDF with the installed files of the given packages as ``package://`` URLs.
+
+    xacro's ``$(find ...)`` writes the dev container's install path (``file:///opt/ros/<distro>/
+    share/<package>/...``, as Robotiq's description does), which the simulator's image does not
+    have; a ``package://`` URL resolves through the configured package paths.
+    """
+    for name in packages:
+        xml = re.sub(rf'file://[^"\']*?/share/{re.escape(name)}/', f'package://{name}/', xml)
+    return xml
+
+
+def position_limits(xml: str) -> dict[str, tuple[float, float]]:
+    """Return the position limits of the URDF's limited joints, (lower, upper) by joint name.
+
+    Joints without limits (continuous, fixed) are left out.
+    """
+    limits = {}
+    for joint in ET.fromstring(xml).findall('joint'):
+        limit = joint.find('limit')
+        if joint.get('type') in ('revolute', 'prismatic') and limit is not None:
+            limits[joint.get('name')] = (
+                float(limit.get('lower', '0')),
+                float(limit.get('upper', '0')),
+            )
+    return limits
+
+
 def mimic_of(xml: str, joint_name: str) -> tuple[str, float, float] | None:
     """Return the joint a joint mimics, with the multiplier and offset, or None.
 
@@ -251,7 +279,7 @@ def import_robot(
     Returns:
         The path of the USD to reference, and the URDF text (with its mimic tags).
     """
-    xml = urdf_path.read_text()
+    xml = package_urls(urdf_path.read_text(), packages)
     clean = clean_urdf(xml)
     name = ET.fromstring(xml).get('name')
     version = ISAAC_VERSION_FILE.read_text().strip() if ISAAC_VERSION_FILE.is_file() else ''

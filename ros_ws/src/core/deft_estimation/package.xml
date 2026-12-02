@@ -3,7 +3,7 @@
 <package format="3">
   <name>deft_estimation</name>
   <version>0.1.0</version>
-  <description>Contact and grasp estimates from the Piper's own feedback: the external wrench at the tool from the joint torques, and whether the gripper holds an object.</description>
+  <description>Contact and grasp estimates from the arm's own feedback: the external wrench at the tool from the joint torques, and whether the gripper holds an object.</description>
   <maintainer email="gupta.adyansh@gmail.com">Adyansh Gupta</maintainer>
   <license>BSD-3-Clause</license>
 

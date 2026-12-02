@@ -1,0 +1,98 @@
+# Carries every merge into main to each robot branch, as Nav2 backports to its distributions:
+# per robot/<robot>, merge main, lint, build and test that robot in the dev image, and push when
+# they pass. A conflict or a failure pushes nothing and opens (or comments on) an issue instead.
+name: sync
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  packages: write
+
+jobs:
+  dev-image:
+    uses: ./.github/workflows/dev-image.yml
+
+  robots:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        run: |
+          robots=$(git ls-remote --heads "https://github.com/${GITHUB_REPOSITORY}" 'robot/*' |
+            sed 's#.*refs/heads/robot/##' | jq -R . | jq -sc .)
+          echo "list=${robots}" >> "$GITHUB_OUTPUT"
+
+  sync:
+    needs: [dev-image, robots]
+    if: needs.robots.outputs.list != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        robot: ${{ fromJson(needs.robots.outputs.list) }}
+    name: sync (${{ matrix.robot }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: robot/${{ matrix.robot }}
+          submodules: recursive
+          fetch-depth: 0
+
+      - id: merge
+        name: Merge main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin main
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "ok=current" >> "$GITHUB_OUTPUT"
+          elif git merge --no-ff --no-edit origin/main -m "chore: sync main into robot/${{ matrix.robot }}"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            git merge --abort
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+          git submodule update --init --recursive
+
+      - if: steps.merge.outputs.ok == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - if: steps.merge.outputs.ok == 'true'
+        id: test
+        uses: ./.github/actions/build-test
+        with:
+          image: ${{ needs.dev-image.outputs.ref }}
+          cache-key: ccache-${{ matrix.robot }}
+
+      - if: steps.merge.outputs.ok == 'true' && steps.test.outcome == 'success'
+        run: git push origin "HEAD:robot/${{ matrix.robot }}"
+
+      - if: failure() || steps.merge.outputs.ok == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROBOT: ${{ matrix.robot }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Sync of main into robot/${ROBOT} needs a hand"
+          body="main at ${GITHUB_SHA::7} did not reach robot/${ROBOT}: $([[ '${{ steps.merge.outputs.ok }}' == false ]] && echo 'the merge conflicts' || echo 'its build or tests failed'). Run: ${RUN}"
+          number=$(gh issue list --state open --search "in:title ${title}" --json number --jq '.[0].number')
+          if [[ -n "${number}" ]]; then
+            gh issue comment "${number}" --body "${body}"
+          else
+            gh issue create --title "${title}" --body "${body}"
+          fi

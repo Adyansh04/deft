@@ -51,6 +51,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-lyrical-tf2-sensor-msgs \
     && rm -rf /var/lib/apt/lists/*
 
+# The Kinova Gen3's Robotiq 2F-85: Robotiq's description as released for Lyrical. Kinova's own
+# packages (ros2_kortex) are not built for Lyrical.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-lyrical-robotiq-description \
+    && rm -rf /var/lib/apt/lists/*
+
 # CUDA 13 and TensorRT 11 from NVIDIA's Ubuntu 26.04 repository: SAM 3.1 runs as TensorRT
 # engines from C++.
 ARG CUDA_VERSION=13-4
@@ -61,7 +67,12 @@ RUN wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/
         cuda-nvcc-${CUDA_VERSION} \
         cuda-cudart-dev-${CUDA_VERSION} \
         libnvinfer11=${TENSORRT_VERSION} \
+        libnvinfer-lean11=${TENSORRT_VERSION} \
+        libnvinfer-dispatch11=${TENSORRT_VERSION} \
+        libnvinfer-plugin11=${TENSORRT_VERSION} \
+        libnvinfer-vc-plugin11=${TENSORRT_VERSION} \
         libnvinfer-headers-dev=${TENSORRT_VERSION} \
+        libnvinfer-safe-headers-dev=${TENSORRT_VERSION} \
         libnvinfer-dev=${TENSORRT_VERSION} \
         libnvonnxparsers11=${TENSORRT_VERSION} \
         libnvonnxparsers-dev=${TENSORRT_VERSION} \
@@ -97,7 +108,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends shellcheck \
     && rm -rf /var/lib/apt/lists/* \
     && UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin uv tool install "ruff==${RUFF_VERSION}"
 
-# PlotJuggler 4 for live plots and bags (layouts in piper_bringup/config/plotjuggler), with its
+# PlotJuggler 4 for live plots and bags (layouts in each robot's bringup config/plotjuggler), with its
 # official ROS 2 topic subscriber, ROS message parser and MCAP loader, each checked by sha256. Its
 # apt repository serves amd64 only: an arm64 image goes without.
 ARG PLOTJUGGLER_VERSION=4.1.0-1

@@ -5,7 +5,7 @@
 #   source "$(dirname "$0")/../lib/panes.sh"
 #   parse_args "$@"
 #   case "${VARIANT}" in
-#       arm) container bringup "ros2 launch piper_bringup bringup.launch.py rviz:=true${LAUNCH_ARGS}" ;;
+#       arm) container bringup "ros2 launch <robot>_bringup bringup.launch.py rviz:=true${LAUNCH_ARGS}" ;;
 #       *) usage ;;
 #   esac
 #   open_panes "Mock arm"
@@ -208,7 +208,7 @@ open_panes() {
 
     # In the per-user runtime directory, which is emptied at logout.
     local dir i
-    dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/piper-run.XXXXXX")
+    dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/deft-run.XXXXXX")
     for i in "${!PANE_COMMANDS[@]}"; do
         PANE_FILES+=("${dir}/${i}-${PANE_TITLES[i]// /-}.sh")
         pane_script "${i}" >"${PANE_FILES[i]}"

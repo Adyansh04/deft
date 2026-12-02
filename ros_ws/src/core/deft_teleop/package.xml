@@ -3,7 +3,7 @@
 <package format="3">
   <name>deft_teleop</name>
   <version>0.1.0</version>
-  <description>Teleoperation of the Piper through MoveIt Servo: keyboard jogging of the tool and the joints.</description>
+  <description>Teleoperation of the arm through MoveIt Servo: keyboard jogging of the tool and the joints.</description>
   <maintainer email="gupta.adyansh@gmail.com">Adyansh Gupta</maintainer>
   <license>BSD-3-Clause</license>
 

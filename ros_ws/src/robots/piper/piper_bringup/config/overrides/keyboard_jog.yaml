@@ -1,5 +1,0 @@
-# The Piper's values for deft_teleop's keyboard_jog; they override its own config/keyboard_jog.yaml.
-keyboard_jog:
-  ros__parameters:
-    # Grip torque sent with each gripper goal, N m.
-    gripper_effort_nm: 1.0

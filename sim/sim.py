@@ -1,8 +1,10 @@
-"""Simulates the Piper in Isaac Sim: the arm and its gripper, driven by the stack over ROS 2.
+"""Simulates a robot in Isaac Sim: the arm and its gripper, driven by the stack over ROS 2.
 
-Run inside the sim image (``scripts/run/sim.sh`` does):
+Run inside the sim image with the robot's config (its bringup's ``config/sim.yaml``), which
+names its URDF, cameras and drives, e.g. the Piper's on robot/piper:
 
-    /isaac-sim/python.sh /deft/sim/sim.py --config /deft/sim/config/sim.yaml
+    /isaac-sim/python.sh /deft/sim/sim.py \\
+        --config /deft/ros_ws/src/robots/piper/piper_bringup/config/sim.yaml
 
 HEADLESS and LIVESTREAM (true or false), PHYSICS_ENGINE (physx or newton), SIM_MODE (control or
 shadow), TASK (a task under tasks/) and TASK_SEED override app.headless, app.livestream.enabled,
@@ -76,7 +78,9 @@ def start_livestream(app, stream: dict) -> None:
 def main() -> None:
     """Start Isaac Sim and run the simulator until its window closes or the process is stopped."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--config', default='/deft/sim/config/sim.yaml')
+    parser.add_argument(
+        '--config', required=True, help="The robot's sim config (<robot>_bringup/config/sim.yaml)"
+    )
     args, _ = parser.parse_known_args()
     cfg = load_config(args.config)
     handler = logging.StreamHandler(sys.stdout)

@@ -17,11 +17,11 @@
 #include <geometric_shapes/shape_operations.h>
 #include <yaml-cpp/yaml.h>
 #include <Eigen/Geometry>
+#include <deft_msgs/srv/allow_contacts.hpp>
+#include <deft_msgs/srv/attach_part.hpp>
 #include <moveit_msgs/msg/attached_collision_object.hpp>
 #include <moveit_msgs/msg/collision_object.hpp>
 #include <moveit_msgs/msg/planning_scene.hpp>
-#include <deft_msgs/srv/allow_contacts.hpp>
-#include <deft_msgs/srv/attach_part.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <shape_msgs/msg/mesh.hpp>

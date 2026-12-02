@@ -12,8 +12,8 @@ namespace deft_robot
 namespace
 {
 
-// The Piper: one finger's travel, 0 to 0.035 m, opens the pads twice as far.
-GripperModel piper()
+// A prismatic finger (the Piper's): one finger's travel, 0 to 0.035 m, opens the pads twice as far.
+GripperModel prismatic()
 {
     return {{0.0, 0.035}, {0.0, 0.07}};
 }
@@ -24,9 +24,9 @@ GripperModel linkage()
     return {{0.0, 0.4, 0.8}, {0.085, 0.05, 0.0}};
 }
 
-TEST(GripperModel, PiperOpeningIsTwiceTheFingerTravel)
+TEST(GripperModel, PrismaticOpeningIsTwiceTheFingerTravel)
 {
-    const auto g = piper();
+    const auto g = prismatic();
     EXPECT_NEAR(g.opening(0.0175), 0.035, 1e-12);
     EXPECT_NEAR(g.joint(0.07), 0.035, 1e-12);
     EXPECT_NEAR(g.joint(0.004), 0.002, 1e-12);
@@ -59,7 +59,7 @@ TEST(GripperModel, ClampsOutsideTheTable)
 
 TEST(GripperModel, NanStaysNan)
 {
-    const auto g = piper();
+    const auto g = prismatic();
     EXPECT_TRUE(std::isnan(g.opening(std::nan(""))));
     EXPECT_TRUE(std::isnan(g.joint(std::nan(""))));
 }

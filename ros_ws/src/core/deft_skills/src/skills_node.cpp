@@ -25,12 +25,6 @@
 
 #include <Eigen/Geometry>
 #include <cv_bridge/cv_bridge.hpp>
-#include <geometry_msgs/msg/pose.hpp>
-#include <geometry_msgs/msg/pose_stamped.hpp>
-#include <moveit_msgs/msg/attached_collision_object.hpp>
-#include <moveit_msgs/msg/collision_object.hpp>
-#include <moveit_msgs/msg/planning_scene.hpp>
-#include <opencv2/core.hpp>
 #include <deft_msgs/action/find_objects.hpp>
 #include <deft_msgs/action/move_arm_to_named_pose.hpp>
 #include <deft_msgs/action/pick_object.hpp>
@@ -41,6 +35,12 @@
 #include <deft_msgs/srv/compute_grasps.hpp>
 #include <deft_msgs/srv/place_target.hpp>
 #include <deft_msgs/srv/segment_objects.hpp>
+#include <geometry_msgs/msg/pose.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <moveit_msgs/msg/attached_collision_object.hpp>
+#include <moveit_msgs/msg/collision_object.hpp>
+#include <moveit_msgs/msg/planning_scene.hpp>
+#include <opencv2/core.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -138,7 +138,7 @@ struct GraspFailure
 
 /**
  * @class SkillsNode
- * @brief The Piper's manipulation skills on one table, as actions.
+ * @brief The arm's manipulation skills on one table, as actions.
  * @details Offers `move_arm_to_named_pose`, `view_workspace`, `find_objects`, `pick_object`,
  * `place_object` and, with a task (`task.file`), `run_stage` (deft_msgs actions) and the
  * `place_target` service. One skill runs at a time: a

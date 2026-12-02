@@ -7,12 +7,14 @@ import threading
 import numpy as np
 import pytest
 import zmq
-from lerobot_robot_piper import PiperRos, PiperRosConfig
-from lerobot_teleoperator_piper import PiperStack, PiperStackConfig
+from lerobot_robot_deft import DeftRos, DeftRosConfig
+from lerobot_robot_deft.deft_ros import JOINTS
+from lerobot_teleoperator_deft import DeftStack, DeftStackConfig
 
-MEASURED = np.arange(7, dtype='<f8') / 10
+# The profile's joints and the gripper (conftest.py: deft_robot's test robot).
+MEASURED = np.arange(len(JOINTS), dtype='<f8') / 10
 COMMANDED = MEASURED + 0.5
-EFFORT = np.array([1.5, -2.0, 3.0, 0.0, 0.25, -0.5, np.nan], dtype='<f8')
+EFFORT = np.r_[[1.5, -2.0], np.zeros(len(JOINTS) - 3), [np.nan]].astype('<f8')
 HEIGHT, WIDTH = 2, 3
 IMAGE = np.arange(HEIGHT * WIDTH * 3, dtype=np.uint8)
 # The overhead camera at twice the wrist's size, one colour per 2 x 2 block.
@@ -69,9 +71,9 @@ def bridge():
     stub.close()
 
 
-def robot_for(bridge: StubBridge, passive: bool = False, **config) -> PiperRos:
+def robot_for(bridge: StubBridge, passive: bool = False, **config) -> DeftRos:
     config.setdefault('images', f'wrist:{HEIGHT}x{WIDTH}')
-    robot = PiperRos(PiperRosConfig(endpoint=bridge.endpoint, passive=passive, **config))
+    robot = DeftRos(DeftRosConfig(endpoint=bridge.endpoint, passive=passive, **config))
     robot.connect()
     return robot
 
@@ -80,8 +82,8 @@ def test_robot_observes_joints_and_wrist_image(bridge):
     robot = robot_for(bridge)
     observation = robot.get_observation()
     assert set(observation) == set(robot.observation_features)
-    assert observation['joint1.pos'] == pytest.approx(0.0)
-    assert observation['gripper.pos'] == pytest.approx(0.6)
+    assert observation[f'{JOINTS[0]}.pos'] == pytest.approx(0.0)
+    assert observation['gripper.pos'] == pytest.approx(MEASURED[-1])
     assert observation['wrist'].shape == (HEIGHT, WIDTH, 3)
     np.testing.assert_array_equal(observation['wrist'].ravel(), IMAGE)
     robot.disconnect()
@@ -110,7 +112,7 @@ def test_passive_robot_sends_nothing(bridge):
 
 
 def test_teleoperator_reads_the_commanded_positions(bridge):
-    teleop = PiperStack(PiperStackConfig(endpoint=bridge.endpoint))
+    teleop = DeftStack(DeftStackConfig(endpoint=bridge.endpoint))
     teleop.connect()
     action = teleop.get_action()
     assert list(action) == list(teleop.action_features)
@@ -135,7 +137,7 @@ def test_robot_observes_efforts_a_missing_one_as_zero(bridge):
     robot = robot_for(bridge, effort=True)
     observation = robot.get_observation()
     assert set(observation) == set(robot.observation_features)
-    assert observation['joint2.effort'] == pytest.approx(-2.0)
+    assert observation[f'{JOINTS[1]}.effort'] == pytest.approx(-2.0)
     assert observation['gripper.effort'] == 0.0
     robot.disconnect()
 
@@ -152,27 +154,27 @@ def test_robot_keeps_the_episode_marker():
 
 
 def test_robot_refuses_a_size_the_image_does_not_scale_to(bridge):
-    robot = PiperRos(PiperRosConfig(endpoint=bridge.endpoint, images='wrist:480x640'))
+    robot = DeftRos(DeftRosConfig(endpoint=bridge.endpoint, images='wrist:480x640'))
     with pytest.raises(ValueError, match='2 x 3'):
         robot.connect()
     assert not robot.is_connected
 
 
 def test_robot_refuses_a_camera_the_bridge_lacks(bridge):
-    robot = PiperRos(PiperRosConfig(endpoint=bridge.endpoint, images='side:2x3'))
+    robot = DeftRos(DeftRosConfig(endpoint=bridge.endpoint, images='side:2x3'))
     with pytest.raises(ValueError, match='no side camera'):
         robot.connect()
 
 
 def test_config_refuses_a_malformed_camera_list():
     with pytest.raises(ValueError, match='name:HEIGHTxWIDTH'):
-        PiperRos(PiperRosConfig(images='wrist:480'))
+        DeftRos(DeftRosConfig(images='wrist:480'))
 
 
 def test_robot_reports_the_bridge_refusal():
     stub = StubBridge(refuse_observe=True)
     try:
-        robot = PiperRos(PiperRosConfig(endpoint=stub.endpoint))
+        robot = DeftRos(DeftRosConfig(endpoint=stub.endpoint))
         with pytest.raises(RuntimeError, match='no camera image yet'):
             robot.connect()
     finally:
@@ -180,6 +182,6 @@ def test_robot_reports_the_bridge_refusal():
 
 
 def test_robot_times_out_without_a_bridge():
-    robot = PiperRos(PiperRosConfig(endpoint='tcp://127.0.0.1:1', timeout_s=0.2))
+    robot = DeftRos(DeftRosConfig(endpoint='tcp://127.0.0.1:1', timeout_s=0.2))
     with pytest.raises(TimeoutError):
         robot.connect()

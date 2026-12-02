@@ -16,12 +16,12 @@
 #include <utility>
 #include <vector>
 
-#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <deft_msgs/action/run_tree.hpp>
 #include <deft_msgs/msg/blackboard_entry.hpp>
 #include <deft_msgs/msg/tree_node_status.hpp>
 #include <deft_msgs/msg/tree_status.hpp>
 #include <deft_msgs/srv/control_tree.hpp>
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 
@@ -53,7 +53,7 @@ namespace deft_bt
 
 /**
  * @class BtExecutor
- * @brief Runs piper's behaviour trees: one tree at a time, to its end, through the `run_tree`
+ * @brief Runs the stack's behaviour trees: one tree at a time, to its end, through the `run_tree`
  * action.
  * @details It registers the leaves and every tree file under `tree_directories` (each
  * `<BehaviorTree>` by its ID, so trees in one file can use subtrees from another). A goal names a

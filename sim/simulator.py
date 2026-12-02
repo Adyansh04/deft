@@ -153,6 +153,11 @@ class Arm:
             if mimic is not None and mimic[0] in self.index:
                 self.mimics.append((self.index[name], self.index[mimic[0]], mimic[1], mimic[2]))
         self.free = [i for i in range(len(self.names)) if i not in {m[0] for m in self.mimics}]
+        limits = robot.position_limits(self.urdf)
+        #: Each joint's URDF position limits, +-inf where it has none: joint states are reported
+        #: within them, as a real joint's encoder reads at its mechanical stop.
+        self.lower = np.array([limits.get(n, (-np.inf, np.inf))[0] for n in self.names])
+        self.upper = np.array([limits.get(n, (-np.inf, np.inf))[1] for n in self.names])
         self.device = None
         if self.engine != 'physx':
             self.device = view.get_dof_positions().device
@@ -199,9 +204,12 @@ class Arm:
             if not self.shadow:
                 # The real fingers are one mechanism, the simulated ones two drives: both are
                 # steered back onto the mimic relation, so a held part stays centred between them.
+                # Only a second finger (a follower with stops of its own) steers the leader: a
+                # linkage's passive joints (no stops) just follow, or their lag skews the fingers.
                 deviation = q_now[follower] - (multiplier * q_now[leader] + offset)
-                targets[0, follower] -= deviation / 2.0
-                targets[0, leader] += deviation / (2.0 * multiplier)
+                if np.isfinite(self.lower[follower]):
+                    targets[0, follower] -= deviation / 2.0
+                    targets[0, leader] += deviation / (2.0 * multiplier)
         if self.shadow and command:
             # The twin shows where the other arm is: set there at rest, the drives holding it.
             self.view.set_dof_positions(self.to_view(targets), self.articulations)
@@ -217,7 +225,9 @@ class Arm:
         effort = world.host_array(self.view.get_dof_projected_joint_forces())[0].astype(float)
         msg = JointState(name=[self.names[i] for i in self.free])
         msg.header.stamp = Time(seconds=t_s).to_msg()
-        msg.position = q[self.free].tolist()
+        # PhysX's limits are soft: a joint pushed against its stop reads a little past it, which
+        # ros2_control's limiter takes for a hardware fault (it stops the joint's controller).
+        msg.position = np.clip(q, self.lower, self.upper)[self.free].tolist()
         msg.velocity = qd[self.free].tolist()
         msg.effort = effort[self.free].tolist()
         self.pub.publish(msg)
@@ -287,6 +297,7 @@ def simulate(
     stats: StepStats,
     log,
     stop: threading.Event,
+    depth: sensors.DepthSensor | None = None,
 ) -> None:
     """Run frames until the app closes or stop is set; log the status every status_period_s."""
     status_period_s = cfg['app']['status_period_s']
@@ -304,6 +315,8 @@ def simulate(
                 log.warning(f'Arm articulation view not ready, retrying: {ensure_error}')
         app.update()
         updates += 1
+        if depth is not None:
+            depth.step(SimulationManager.get_simulation_time())
         truth.publish(SimulationManager.get_simulation_time(), arm.valid_sim_view())
         if reset is not None:
             reset.apply(arm.valid_sim_view())
@@ -331,7 +344,7 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         stop: Set by a signal to end the run.
     """
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-    node = rclpy.create_node('piper_sim')
+    node = rclpy.create_node('deft_sim')
     log = node.get_logger()
     executor = SingleThreadedExecutor()
     executor.add_node(node)
@@ -386,17 +399,17 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         usd, urdf = robot.import_robot(
             Path(r['urdf']), Path(r['usd_cache']), r['packages'], r['drives']
         )
-        prim = stage.DefinePrim(Sdf.Path('/World/piper'), 'Xform')
+        prim = stage.DefinePrim(Sdf.Path('/World/robot'), 'Xform')
         prim.GetReferences().AddReference(usd)
         # The importer's USD leaves its physics variant unselected: no bodies, no joints.
         prim.GetVariantSet('Physics').SetVariantSelection(PHYSICS_VARIANTS[cfg['app']['engine']])
         if cfg['app']['engine'] == 'newton':
-            count = robot.set_mujoco_gains(stage, '/World/piper', r['drives'])
+            count = robot.set_mujoco_gains(stage, '/World/robot', r['drives'])
             log.info(f'MuJoCo actuators given the drives of sim.yaml: {count}')
-            count = robot.set_sdf_collision(stage, '/World/piper', cfg['newton'])
+            count = robot.set_sdf_collision(stage, '/World/robot', cfg['newton'])
             log.info(f'Robot collision meshes made signed distance fields: {count}')
         app.update()
-        root = find_articulation_root(stage, '/World/piper')
+        root = find_articulation_root(stage, '/World/robot')
         arm = Arm(
             node, articulation_root=root, urdf=urdf, engine=cfg['app']['engine'], shadow=shadow
         )
@@ -406,22 +419,36 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         camera = cfg['camera']
         if shadow:
             camera = {**camera, 'namespace': shadow['camera_namespace']}
+        depth = None
         if camera['enabled']:
             body, T = robot.frame_in_body(urdf, camera['frame'])
+            body_path = find_body(stage, '/World/robot', body)
             sensors.add_camera(
-                stage,
-                f'{find_body(stage, "/World/piper", body)}/wrist_camera',
-                T,
-                camera,
-                float(cfg['app']['render_hz']),
+                stage, f'{body_path}/wrist_camera', T, camera, float(cfg['app']['render_hz'])
             )
+            if camera['depth'] and camera['depth_sensor'] is not None:
+                depth_body, T_depth = robot.frame_in_body(urdf, camera['depth_sensor']['frame'])
+                if depth_body != body:
+                    raise ValueError(
+                        f'The depth camera ({depth_body}) and the colour camera ({body}) must '
+                        'sit on one body'
+                    )
+                depth = sensors.DepthSensor(
+                    node,
+                    stage,
+                    f'{body_path}/depth_camera',
+                    T_depth=T_depth,
+                    T_colour=T,
+                    cfg=camera,
+                    render_hz=float(cfg['app']['render_hz']),
+                )
         overhead = cfg['overhead_camera']
         # A twin's overhead view is the real camera's.
         if overhead['enabled'] and not shadow:
             body, T = robot.frame_in_body(urdf, overhead['frame'])
             sensors.add_camera(
                 stage,
-                f'{find_body(stage, "/World/piper", body)}/overhead_camera',
+                f'{find_body(stage, "/World/robot", body)}/overhead_camera',
                 T,
                 overhead,
                 float(cfg['app']['render_hz']),
@@ -468,7 +495,9 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
             f'({SimulationManager.get_active_physics_engine()}), render {render_hz} Hz, '
             f'real time {cfg["app"]["real_time"]}, articulation {root}'
         )
-        simulate(app, cfg, arm, truth, reset, stats, log, stop)
+        simulate(app, cfg, arm, truth, reset, stats, log, stop, depth)
+        if depth is not None:
+            depth.stop()
         log.info('Shutting down')
     finally:
         app_utils.stop()

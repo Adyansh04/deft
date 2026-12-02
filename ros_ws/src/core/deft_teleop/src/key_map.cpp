@@ -78,7 +78,7 @@ KeyAction keyAction(char key) noexcept
 
 const char * keyHelp() noexcept
 {
-    return R"(Keyboard jog of the Piper through MoveIt Servo. Hold a key to move.
+    return R"(Keyboard jog of the arm through MoveIt Servo. Hold a key to move.
   w/s  +x/-x     a/d  +y/-y     r/f  +z/-z       (along the twist frame's axes)
   u/o  roll      i/k  pitch     j/l  yaw         (about them)
   1-6  choose a joint, then +/- to jog it

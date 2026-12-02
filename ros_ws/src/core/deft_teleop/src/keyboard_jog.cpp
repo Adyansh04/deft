@@ -18,10 +18,10 @@
 
 #include "control_msgs/action/parallel_gripper_command.hpp"
 #include "control_msgs/msg/joint_jog.hpp"
-#include "geometry_msgs/msg/twist_stamped.hpp"
-#include "moveit_msgs/srv/servo_command_type.hpp"
 #include "deft_robot/robot_profile.hpp"
 #include "deft_teleop/key_map.hpp"
+#include "geometry_msgs/msg/twist_stamped.hpp"
+#include "moveit_msgs/srv/servo_command_type.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 
