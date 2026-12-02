@@ -1,5 +1,9 @@
 """Start the manipulation skills with their parameters and MoveIt's description of the arm.
 
+Parameters come in three layers, later wins: the skills' own config/skills.yaml, the robot's
+profile (robot.yaml: frames, groups, states, gripper, camera) and the robot's overlay for this node.
+Both robot files default to the Piper's, in piper_bringup.
+
 Needs the stack (piper_bringup with moveit:=true), segment_objects and compute_grasps:
     ros2 launch piper_skills skills.launch.py
     ros2 launch piper_skills skills.launch.py use_sim_time:=true   # against Isaac Sim
@@ -51,6 +55,21 @@ def generate_launch_description() -> LaunchDescription:
                 'config/skills.yaml.',
             ),
             DeclareLaunchArgument(
+                'robot_config',
+                default_value=PathJoinSubstitution(
+                    [FindPackageShare('piper_bringup'), 'config', 'robot.yaml']
+                ),
+                description="The robot's profile (robot.* parameters). Default: the Piper's.",
+            ),
+            DeclareLaunchArgument(
+                'robot_overrides',
+                default_value=PathJoinSubstitution(
+                    [FindPackageShare('piper_bringup'), 'config', 'overrides', 'piper_skills.yaml']
+                ),
+                description="The robot's values for the skills: reach, views, table, fingers. "
+                "Default: the Piper's.",
+            ),
+            DeclareLaunchArgument(
                 'task_file',
                 default_value='',
                 description="A contact task's task.yaml (tasks/<task>/task.yaml), whose stages "
@@ -65,6 +84,8 @@ def generate_launch_description() -> LaunchDescription:
                 # meets them, so the launch's values below (for every node) override the file's.
                 parameters=[
                     LaunchConfiguration('config'),
+                    LaunchConfiguration('robot_config'),
+                    LaunchConfiguration('robot_overrides'),
                     moveit.robot_description,
                     moveit.robot_description_semantic,
                     moveit.robot_description_kinematics,

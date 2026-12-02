@@ -128,21 +128,33 @@ turned as needed.
 
 ## Parameters
 
-All in `config/skills.yaml`, with units and reasons. The ones to know:
+Three files, the later ones winning, and no defaults in code (a key none of them sets stops the
+node and names the key):
 
-- `table.*`: the table's top in the planning frame; must agree with the simulator's
-  `sim/config/sim.yaml`.
-- `gripper.*`: the finger travel (`open_m` 0.035 = 70 mm between the fingers), effort and the
-  held-object checks.
-- `grasp.*`: the pads' size and the grasp limits and ranking weights.
-- `workspace.*`: the part of the table the skills find on and place on; its thirds across are
-  the regions `left`, `middle` and `right`.
-- `view.*`: the camera's fields of view and the views, SRDF states that show the workspace.
-- `pick.*`, `place.*`: approach and lift heights, and `place.max_reach_m`, beyond which the arm
-  cannot come down from above (with the gripper straight down it reaches 0.08 to 0.12 m above the
-  top within 0.33 m of its base).
+1. `config/skills.yaml`: the skills' own settings, with units and reasons.
+2. The robot's profile (`robot_config`, the Piper's `piper_bringup/config/robot.yaml`): the arm's
+   planning group, TCP and ready state, the gripper's action, joint, opening table, pads and touch
+   links, and the camera's frame, topics and fields of view (`piper_robot` reads it).
+3. The robot's values for the skills (`robot_overrides`, the Piper's
+   `piper_bringup/config/overrides/piper_skills.yaml`).
+
+The ones to know:
+
+- `arm`, `camera.name`: the arm and camera in the profile this node uses (empty: the only one).
+- `table.*`, `workspace.*` (overlay): the table's top in the planning frame, which must agree with
+  the simulator's `sim/config/sim.yaml`, and the part of it the skills find on and place on (its
+  thirds across are the regions `left`, `middle` and `right`).
+- `gripper.*`: the effort sent with gripper goals (overlay) and the held-object checks, in metres
+  between the pads; the profile's opening table turns them into the gripper joint.
+- `grasp.*`: the grasp limits and ranking weights; the widths the fingers take and their reach
+  over an object are the robot's (overlay).
+- `view.*`: the views and the SRDF states that show the workspace (overlay).
+- `pick.*`, `place.*`: approach and lift heights (overlay), and `place.max_reach_m`, beyond which
+  the arm cannot come down from above (with the Piper's gripper straight down it reaches 0.08 to
+  0.12 m above the top within 0.33 m of its base).
 - `task.*`: the contact task (`task.file`), the speeds of its insertions and turns, the wrist's
-  margin before a screw regrasps, and how far a stage's part may end from its goal.
+  margin before a screw regrasps, and how far a stage's part may end from its goal. A task's
+  `opening_m` and `task.held_min_m`, `task.squeeze_m` are still in the gripper joint's unit.
 
 ## Tests
 

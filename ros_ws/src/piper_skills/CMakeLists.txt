@@ -45,6 +45,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(moveit_msgs REQUIRED)
 find_package(moveit_ros_planning_interface REQUIRED)
 find_package(piper_msgs REQUIRED)
+find_package(piper_robot REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
@@ -69,6 +70,7 @@ add_library(skills_component SHARED
 )
 target_link_libraries(skills_component PRIVATE
   piper_skills_core
+  piper_robot::piper_robot
   cv_bridge::cv_bridge
   opencv_imgproc
   moveit_ros_planning_interface::moveit_move_group_interface
