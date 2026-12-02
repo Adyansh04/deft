@@ -18,7 +18,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/adyansh04/piper-stack-dev
+  IMAGE: ghcr.io/adyansh04/deft-dev
 
 jobs:
   dev-image:

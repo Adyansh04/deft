@@ -1,7 +1,8 @@
 # Lints, builds and tests every pull request and push, in the dev image (.github/actions/
-# build-test). On main and pull requests to it: the core alone, then each robot with its folder
-# taken from its branch (robot/<robot>), so a shared change that breaks a robot shows before it
-# merges. On a robot branch: the core with that robot. Superseded runs are cancelled.
+# build-test). On a pull request to main: the core alone, then each robot with its folder taken
+# from its branch (robot/<robot>), so a shared change that breaks a robot shows before it merges.
+# On a push to main: the core alone (sync.yml checks each robot as it merges main in). On a robot
+# branch: the core with that robot. Superseded runs are cancelled.
 name: ci
 
 on:
@@ -23,7 +24,7 @@ jobs:
   dev-image:
     uses: ./.github/workflows/dev-image.yml
 
-  # Which robots to build: every robot branch for main, the branch's own robot otherwise.
+  # What to build: the branch's own robot, the core alone on a push to main, else every robot.
   robots:
     runs-on: ubuntu-24.04
     outputs:
@@ -32,9 +33,12 @@ jobs:
       - id: list
         env:
           BASE: ${{ github.base_ref || github.ref_name }}
+          EVENT: ${{ github.event_name }}
         run: |
           if [[ "${BASE}" == robot/* ]]; then
             echo "list=[\"${BASE#robot/}\"]" >> "$GITHUB_OUTPUT"
+          elif [[ "${EVENT}" == push ]]; then
+            echo 'list=["core"]' >> "$GITHUB_OUTPUT"
           else
             robots=$(git ls-remote --heads "https://github.com/${GITHUB_REPOSITORY}" 'robot/*' |
               sed 's#.*refs/heads/robot/##' | jq -R . | jq -sc '["core"] + .')

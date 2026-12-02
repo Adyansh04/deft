@@ -55,7 +55,9 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git fetch origin main
-          if git merge --no-ff --no-edit origin/main -m "chore: sync main into robot/${{ matrix.robot }}"; then
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "ok=current" >> "$GITHUB_OUTPUT"
+          elif git merge --no-ff --no-edit origin/main -m "chore: sync main into robot/${{ matrix.robot }}"; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             git merge --abort

@@ -59,8 +59,8 @@ runs:
       run: |
         docker exec dev bash -c '
           source /opt/ros/lyrical/setup.bash && cd ros_ws && source install/setup.bash
-          ours=$(find src/core src/robots -name package.xml -not -path "*/test/*" -exec dirname {} \; \
-            2>/dev/null | xargs -n1 basename | paste -sd"|")
+          ours=$(find src -path src/vendor -prune -o -name package.xml -not -path "*/test/*" \
+            -printf "%h\n" | sed "s|.*/||" | paste -sd"|")
           status=0
           colcon test --packages-select-regex "^(${ours})$" --return-code-on-test-failure \
             --event-handlers console_cohesion+ || status=1

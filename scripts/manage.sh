@@ -21,9 +21,10 @@ HOST_GID="$(id -g)"
 DEV_IMAGE_TAG="$("${ROOT}/scripts/dev-image-tag.sh")"
 export HOST_UID HOST_GID DEV_IMAGE_TAG
 
-# Our packages: the vendored ones are neither tested nor linted here.
-# The stack's packages: the core's and each robot's (by path, so a robot branch's own count).
-OUR_PACKAGES="^($(cd "$(dirname "$0")/../ros_ws" && find src/core src/robots -name package.xml -not -path '*/test/*' -exec dirname {} \; 2>/dev/null | xargs -r -n1 basename | paste -sd'|'))$"
+# The stack's packages: the core's and this branch's robot's. Vendored ones are neither tested nor
+# linted here.
+OUR_PACKAGES="^($(find ros_ws/src -path ros_ws/src/vendor -prune -o -name package.xml \
+    -not -path '*/test/*' -printf '%h\n' | sed 's|.*/||' | paste -sd'|'))$"
 readonly OUR_PACKAGES
 
 # Before every command in the container: ROS, then the workspace once it is built.
