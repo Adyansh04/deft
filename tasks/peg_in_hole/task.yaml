@@ -34,7 +34,8 @@ print: {density_kg_m3: 1240.0, fill: 0.5}
 
 # The fit: the peg 8.0 mm across with 0.5 mm chamfers at both ends, the hole 8.1 mm across and
 # 20 mm deep with a 0.6 mm chamfer at its mouth, in a 60 x 60 x 25 mm block. The holder's pocket
-# is 9 mm across and 15 mm deep, loose round the peg.
+# is 8.4 mm across and 25 mm deep: it keeps the peg within about a degree of upright while the
+# fingers close, which shove what they meet (the 2F-85's fingers do not close in step).
 parts:
   block:
     body: static
@@ -83,19 +84,20 @@ scene:
 stages:
   - name: peg
     part: peg
-    # From above, the fingers across the peg 50 mm up its 60 mm, each 10 mm open before they
-    # close: with 38 mm pads their tips stay about 11 mm above the block with the peg seated, and
-    # 16 mm above the holder at the start. A cylinder takes the grasp turned half a turn as well.
-    grasp: {xyz: [0.0, 0.0, 0.05], rpy: [180, 0, 0], opening_m: 0.01, symmetry: 2}
+    # From above, the fingers across the peg 55 mm up its 60 mm, each 10 mm open before they
+    # close: the 2F-85's pads reach about 20 mm below the TCP, so they stay 10 mm above the holder
+    # at the start and 15 mm above the block with the peg seated. A cylinder takes the grasp
+    # turned half a turn as well.
+    grasp: {xyz: [0.0, 0.0, 0.055], rpy: [180, 0, 0], opening_m: 0.01, symmetry: 2}
     approach_m: 0.03
     release_m: 0.0
     motion: insert
-    # 5 mm above the hole, out of contact, the peg is centred on its axis to 0.2 mm and 0.5
-    # degrees from where it is seen, then goes in 2 mm a move, pressed 1 mm further. A move that
-    # gains nothing backs out, aligns again and comes in at points of a spiral up to 0.5 mm off
-    # the axis.
+    # 23 mm from its seat (3 mm above the hole's mouth), out of contact, the peg is centred on its
+    # axis to 0.2 mm and 0.5 degrees from where it is seen, then goes in 2 mm a move, pressed 1 mm
+    # further. A move that gains nothing backs out, aligns again and comes in at points of a
+    # spiral up to 0.5 mm off the axis.
     guide:
-      {from_m: 0.005, step_m: 0.002, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
+      {from_m: 0.023, step_m: 0.002, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
        spiral_m: 0.0005, tries: 8}
     # Seated means within a millimetre of the floor and 3 degrees upright.
     goal_tolerance: {position_m: 0.001, angle_deg: 3}
