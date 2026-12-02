@@ -1,0 +1,7 @@
+manipulator_controller:
+  ros__parameters:
+    joints: [a1, a2, a3, a4, a5, a6, a7]
+
+hand_controller:
+  ros__parameters:
+    joint: finger

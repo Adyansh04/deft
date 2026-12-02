@@ -1,0 +1,42 @@
+# The test robot's profile: seven joints, two continuous; a revolute gripper closing non-linearly.
+/**:
+  ros__parameters:
+    robot:
+      name: test_robot
+      planning_frame: "world"
+      end_effectors: [hand]
+      end_effector:
+        hand:
+          kind: parallel
+          group: hand
+          action: /hand_controller/gripper_cmd
+          joint: finger
+          opening:
+            joint: [0.0, 0.4, 0.8]
+            width_m: [0.085, 0.05, 0.0]
+          pads:
+            length_m: 0.037
+            width_m: 0.022
+            thickness_m: 0.01
+          touch_links: [palm, finger_left, finger_right]
+      arms: [main]
+      arm:
+        main:
+          group: manipulator
+          base_frame: base
+          tcp_frame: tool
+          joints: [a1, a2, a3, a4, a5, a6, a7]
+          end_effector: hand
+          ready_state: home
+          rest_state: folded
+          wrist_turn_joint: a7
+          trajectory_controller: manipulator_controller
+      cameras: [wrist]
+      camera:
+        wrist:
+          frame: wrist_optical
+          colour_topic: /wrist/color/image_raw
+          depth_topic: /wrist/depth/image_raw
+          info_topic: /wrist/color/camera_info
+          hfov_deg: 69.0
+          vfov_deg: 42.0

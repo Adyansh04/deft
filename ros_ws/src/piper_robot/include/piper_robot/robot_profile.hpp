@@ -163,6 +163,14 @@ template <typename T>
     }
 }
 
+/** @brief The arm a node drives, its gripper and the planning frame, copied out of the profile. */
+struct DrivenArm
+{
+    std::string planning_frame;
+    Arm arm;
+    Gripper gripper;
+};
+
 /**
  * @brief Reads and checks the robot's profile from a node's `robot.*` parameters.
  * @param[in,out] node The node; the profile's parameters are declared on it.
@@ -171,5 +179,13 @@ template <typename T>
  * parallel one, its opening table is invalid, or an arm names a gripper the profile lacks.
  */
 [[nodiscard]] RobotProfile readProfile(rclcpp::Node & node);
+
+/**
+ * @brief Reads the profile and picks the arm a node drives by its `arm` parameter.
+ * @param[in,out] node The node; the profile's parameters and `arm` are declared on it.
+ * @return The planning frame, the arm (`arm` empty: the robot's only arm) and its gripper.
+ * @throws std::invalid_argument As readProfile, or if `arm` is unset or names no arm.
+ */
+[[nodiscard]] DrivenArm readDrivenArm(rclcpp::Node & node);
 
 }  // namespace piper_robot

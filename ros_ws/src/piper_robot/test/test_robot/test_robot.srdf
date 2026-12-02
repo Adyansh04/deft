@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<robot name="test_robot">
+  <group name="manipulator"><chain base_link="base" tip_link="tool"/></group>
+  <group name="hand"><joint name="finger"/></group>
+  <group_state name="home" group="manipulator">
+    <joint name="a1" value="0"/><joint name="a2" value="0.5"/><joint name="a3" value="0"/>
+    <joint name="a4" value="1.0"/><joint name="a5" value="0"/><joint name="a6" value="0.5"/>
+    <joint name="a7" value="0"/>
+  </group_state>
+  <group_state name="folded" group="manipulator">
+    <joint name="a1" value="0"/><joint name="a2" value="0"/><joint name="a3" value="0"/>
+    <joint name="a4" value="0"/><joint name="a5" value="0"/><joint name="a6" value="0"/>
+    <joint name="a7" value="0"/>
+  </group_state>
+</robot>

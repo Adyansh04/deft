@@ -19,6 +19,8 @@ install(TARGETS piper_robot EXPORT export_${PROJECT_NAME}
   RUNTIME DESTINATION bin
 )
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+# Loaded by path from Python outside ROS (the simulator, Isaac Lab, GraspGenX, LeRobot).
+install(FILES python/robot_profile.py python/robot_contract.py DESTINATION share/${PROJECT_NAME}/python)
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(rclcpp)
 
@@ -30,6 +32,11 @@ if(BUILD_TESTING)
   ament_add_gtest(test_robot_profile test/test_robot_profile.cpp)
   piper_target_defaults(test_robot_profile)
   target_link_libraries(test_robot_profile piper_robot)
+  target_compile_definitions(test_robot_profile PRIVATE
+    TEST_ROBOT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/test_robot")
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_robot_profile_py test/test_robot_profile_py.py)
+  ament_add_pytest_test(test_contract test/test_contract.py)
 endif()
 
 ament_package()
