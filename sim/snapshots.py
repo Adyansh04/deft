@@ -17,10 +17,9 @@ import threading
 from pathlib import Path
 
 import numpy as np
+import sensors
 from PIL import Image
 from std_srvs.srv import Trigger
-
-import sensors
 
 # Defaults of sim.yaml's optional ``snapshots`` section: a 50 degree horizontal field of view.
 DEFAULTS = {
@@ -34,6 +33,8 @@ DEFAULTS = {
 }
 # Frames rendered before a capture is read: the first frames of a new render product are blank.
 WARMUP_FRAMES = 3
+# Frames a capture waits at most for every view's image: a busy renderer takes longer to give one.
+MAX_FRAMES = 30
 
 
 def look_at(eye: np.ndarray, target: np.ndarray) -> np.ndarray:
@@ -129,13 +130,25 @@ class Snapshots:
             annotator.attach([product])
             products.append(product)
             annotators[name] = annotator
-        for _ in range(WARMUP_FRAMES):
+        images: dict[str, np.ndarray] = {}
+        for frame in range(MAX_FRAMES):
             app.update()
+            if frame + 1 < WARMUP_FRAMES:
+                continue
+            for name, annotator in annotators.items():
+                image = np.asarray(annotator.get_data())
+                if name not in images and image.ndim == 3 and image.size:
+                    images[name] = image
+            if len(images) == len(annotators):
+                break
         self._dir.mkdir(parents=True, exist_ok=True)
-        for name, annotator in annotators.items():
-            image = np.asarray(annotator.get_data())
-            if image.ndim == 3 and image.size:
-                Image.fromarray(image[..., :3]).save(self._dir / f'{number:04d}_{name}.png')
+        for name, image in images.items():
+            Image.fromarray(image[..., :3]).save(self._dir / f'{number:04d}_{name}.png')
+        if missing := sorted(annotators.keys() - images.keys()):
+            self._node.get_logger().warning(
+                f'Snapshot {number}: no image from {", ".join(missing)} in {MAX_FRAMES} frames'
+            )
+        for annotator in annotators.values():
             annotator.detach()
         # Render products cost a frame each while they live: none outlives its capture.
         for product in products:
