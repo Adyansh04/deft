@@ -25,6 +25,7 @@ import omni.usd
 import rclpy
 import robot
 import sensors
+import snapshots
 import task as task_spec
 import task_usd
 import world
@@ -298,6 +299,7 @@ def simulate(
     log,
     stop: threading.Event,
     depth: sensors.DepthSensor | None = None,
+    snaps: snapshots.Snapshots | None = None,
 ) -> None:
     """Run frames until the app closes or stop is set; log the status every status_period_s."""
     status_period_s = cfg['app']['status_period_s']
@@ -315,6 +317,8 @@ def simulate(
                 log.warning(f'Arm articulation view not ready, retrying: {ensure_error}')
         app.update()
         updates += 1
+        if snaps is not None:
+            snaps.step(app, SimulationManager.get_simulation_time())
         if depth is not None:
             depth.step(SimulationManager.get_simulation_time())
         truth.publish(SimulationManager.get_simulation_time(), arm.valid_sim_view())
@@ -360,8 +364,10 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         )
         fixed = {}
         reset = None
+        task_views = {}
         if task and not shadow:
             spec = task_spec.load(Path(cfg['world']['tasks_dir']) / task)
+            task_views = spec.preview.get('views', {})
             seed = cfg['world'].get('task_seed')
             if seed is not None:
                 move = task_spec.placement(
@@ -495,7 +501,12 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
             f'({SimulationManager.get_active_physics_engine()}), render {render_hz} Hz, '
             f'real time {cfg["app"]["real_time"]}, articulation {root}'
         )
-        simulate(app, cfg, arm, truth, reset, stats, log, stop, depth)
+        def link_body(link: str) -> tuple[str, np.ndarray]:
+            body, T = robot.frame_in_body(urdf, link)
+            return find_body(stage, '/World/robot', body), T
+
+        snaps = snapshots.Snapshots(node, stage, cfg.get('snapshots', {}), task_views, link_body)
+        simulate(app, cfg, arm, truth, reset, stats, log, stop, depth, snaps)
         if depth is not None:
             depth.stop()
         log.info('Shutting down')
