@@ -53,6 +53,17 @@ def test_installed_files_of_known_packages_become_package_urls() -> None:
     assert robot.package_urls(xml, {'other': '/x'}) == xml
 
 
+def test_only_limited_joints_have_position_limits(urdf: str) -> None:
+    limits = robot.position_limits(urdf)
+    assert limits['joint2'][0] < limits['joint2'][1]
+    assert all(lower <= upper for lower, upper in limits.values())
+    xml = (
+        '<robot name="r"><joint name="c" type="continuous">'
+        '<limit effort="1" velocity="1"/></joint></robot>'
+    )
+    assert robot.position_limits(xml) == {}
+
+
 def test_the_physics_rate_is_a_multiple_of_the_render_rate() -> None:
     app = yaml.safe_load(CONFIG.read_text())['app']
     assert app['physics_hz'] % app['render_hz'] == 0
