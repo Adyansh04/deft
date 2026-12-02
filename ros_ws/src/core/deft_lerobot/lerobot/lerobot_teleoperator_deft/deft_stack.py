@@ -1,8 +1,8 @@
-"""LeRobot's ``piper_stack`` teleoperator: the arm's commanded joint positions, as actions.
+"""LeRobot's ``deft_stack`` teleoperator: the arm's commanded joint positions, as actions.
 
 The operator drives the arm with the stack's own teleoperation (the keyboard jog through MoveIt
 Servo, the gripper keys); this teleoperator reads what that commands, through deft_lerobot's
-bridge node, so that ``lerobot-record`` with a passive ``piper_ros`` robot records it as the action.
+bridge node, so that ``lerobot-record`` with a passive ``deft_ros`` robot records it as the action.
 """
 
 from __future__ import annotations
@@ -12,13 +12,13 @@ from typing import Any
 
 from lerobot.teleoperators.config import TeleoperatorConfig
 from lerobot.teleoperators.teleoperator import Teleoperator
-from lerobot_robot_piper.bridge import BridgeClient
-from lerobot_robot_piper.piper_ros import JOINTS
+from lerobot_robot_deft.bridge import BridgeClient
+from lerobot_robot_deft.deft_ros import JOINTS
 
 
-@TeleoperatorConfig.register_subclass('piper_stack')
+@TeleoperatorConfig.register_subclass('deft_stack')
 @dataclass
-class PiperStackConfig(TeleoperatorConfig):
+class DeftStackConfig(TeleoperatorConfig):
     """The stack's own teleoperation, read through the bridge node."""
 
     #: The bridge's endpoint.
@@ -27,7 +27,7 @@ class PiperStackConfig(TeleoperatorConfig):
     timeout_s: float = 1.0
 
 
-class PiperStack(Teleoperator):
+class DeftStack(Teleoperator):
     """The arm's commanded joint positions (the trajectory controller's reference) as actions.
 
     The gripper's action is its measured opening: its controller publishes no command.
@@ -36,17 +36,17 @@ class PiperStack(Teleoperator):
         config: The teleoperator's configuration.
     """
 
-    config_class = PiperStackConfig
-    name = 'piper_stack'
+    config_class = DeftStackConfig
+    name = 'deft_stack'
 
-    def __init__(self, config: PiperStackConfig) -> None:
+    def __init__(self, config: DeftStackConfig) -> None:
         super().__init__(config)
         self.config = config
         self._bridge: BridgeClient | None = None
 
     @property
     def action_features(self) -> dict:
-        """Each joint's target position (float), as ``piper_ros`` takes them."""
+        """Each joint's target position (float), as ``deft_ros`` takes them."""
         return {f'{joint}.pos': float for joint in JOINTS}
 
     @property

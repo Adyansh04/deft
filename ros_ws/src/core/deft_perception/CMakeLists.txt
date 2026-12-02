@@ -93,17 +93,17 @@ if(SAM3_WITH_ENGINE)
 endif()
 
 # The GraspGenX server's client and the node that puts the server on the ROS graph.
-add_library(piper_graspgenx_client STATIC src/graspgenx_client.cpp)
-set_target_properties(piper_graspgenx_client PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(piper_graspgenx_client PUBLIC
+add_library(deft_graspgenx_client STATIC src/graspgenx_client.cpp)
+set_target_properties(deft_graspgenx_client PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(deft_graspgenx_client PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(piper_graspgenx_client PUBLIC cppzmq)
-deft_target_defaults(piper_graspgenx_client)
+target_link_libraries(deft_graspgenx_client PUBLIC cppzmq)
+deft_target_defaults(deft_graspgenx_client)
 
 add_library(grasp_generation_component SHARED src/grasp_generation_node.cpp)
 target_link_libraries(grasp_generation_component PRIVATE
-  piper_graspgenx_client
+  deft_graspgenx_client
   rclcpp::rclcpp
   rclcpp_components::component
   ${deft_msgs_TARGETS}
@@ -139,7 +139,7 @@ if(BUILD_TESTING)
   deft_target_defaults(test_sam3_cpu)
 
   ament_add_gtest(test_graspgenx_client test/test_graspgenx_client.cpp)
-  target_link_libraries(test_graspgenx_client piper_graspgenx_client)
+  target_link_libraries(test_graspgenx_client deft_graspgenx_client)
   deft_target_defaults(test_graspgenx_client)
 
   # The server's tests need its venv's Python 3.12 (numpy, scipy, zmq), and must not see ROS's

@@ -7,7 +7,7 @@ graspgenx_server:
   endpoint: "tcp://127.0.0.1:5561"
   # Holds gen/ and dis/ of GraspGenX's release checkpoints (mounted at /models in the container).
   checkpoint_dir: /models/graspgenx
-  # The Piper's gripper in GraspGenX's gripper frame (+Z the approach from gripper_base, +X the
+  # The Piper's gripper (its overlay for the GraspGenX server) in GraspGenX's gripper frame (+Z the approach from gripper_base, +X the
   # closing direction, which is gripper_base's y): GraspGenX's own description of it (piper_hand's
   # config.json in Hugging Face adithyamurali/gripper_descriptions), the box the inner finger
   # faces sweep fully open (65 mm) and half open (33 mm), 20 mm wide, along the fingers from

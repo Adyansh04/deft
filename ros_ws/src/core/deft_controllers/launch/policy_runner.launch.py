@@ -21,12 +21,17 @@ def generate_launch_description() -> LaunchDescription:
         [
             'xacro ',
             PathJoinSubstitution(
-                [FindPackageShare('piper_description'), 'urdf', 'piper.urdf.xacro']
+                [FindPackageShare([LaunchConfiguration('robot'), '_description']), 'urdf', [LaunchConfiguration('robot'), '.urdf.xacro']]
             ),
         ]
     )
     return LaunchDescription(
         [
+            DeclareLaunchArgument(
+                'robot',
+                description="The robot, by its packages' prefix (piper, kinova_gen3): its "
+                "<robot>_description holds the URDF the policy runs on.",
+            ),
             DeclareLaunchArgument(
                 'model_path',
                 description='The trained policy: policy.onnx, with its policy.onnx.data beside it.',

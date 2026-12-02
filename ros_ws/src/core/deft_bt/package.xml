@@ -3,7 +3,7 @@
 <package format="3">
   <name>deft_bt</name>
   <version>0.1.0</version>
-  <description>Behaviour tree executor of the Piper: one leaf per skill (named poses, viewing, finding, picking, placing), subtrees and missions, run through the run_tree action.</description>
+  <description>Behaviour tree executor of the arm: one leaf per skill (named poses, viewing, finding, picking, placing), subtrees and missions, run through the run_tree action.</description>
   <maintainer email="gupta.adyansh@gmail.com">Adyansh Gupta</maintainer>
   <license>BSD-3-Clause</license>
 

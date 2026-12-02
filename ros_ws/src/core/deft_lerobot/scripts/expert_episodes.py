@@ -13,7 +13,7 @@ scene, the skills with the task and the bridge:
         --task "Put the ring on the post" --ros-args -p use_sim_time:=true
 
 With --policy, a trained LeRobot policy runs each episode instead of the skills (run_policy.py
-with the piper_ros robot, through the bridge and MoveIt Servo, which needs servo:=true): the
+with the deft_ros robot, through the bridge and MoveIt Servo, which needs servo:=true): the
 stage's contacts are allowed in MoveIt's scene for its duration, and an episode succeeds when the
 part ends at its goal on its mate (the simulator's ground truth). The gripper then opens, the arm
 goes back to ready and the parts to their start.
@@ -56,17 +56,12 @@ _spec = importlib.util.spec_from_file_location(
 )
 robot_profile = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(robot_profile)
-#: The robot's profile: ``ROBOT_PROFILE``, else the Piper's (piper_bringup/config/robot.yaml).
-PROFILE = robot_profile.load(
-    os.environ.get(
-        'ROBOT_PROFILE',
-        Path(get_package_share_directory('piper_bringup')) / 'config' / 'robot.yaml',
-    )
-)
+#: The robot's profile (its bringup's config/robot.yaml): ``ROBOT_PROFILE``, which must be set.
+PROFILE = robot_profile.load(os.environ['ROBOT_PROFILE'])
 _GRIPPER = robot_profile.gripper(PROFILE, robot_profile.arm(PROFILE)['end_effector'])
 #: The links a policy's gripper touches parts and their supports with, and what it comes near.
 GRIPPER_LINKS = tuple(_GRIPPER['touch_links'])
-#: LeRobot's command line with the Piper's plugins, in LeRobot's own environment.
+#: LeRobot's command line with deft's plugins, in LeRobot's own environment.
 LEROBOT_PYTHON = '/opt/lerobot-venv/bin/python'
 LEROBOT_DIR = Path('/deft/ros_ws/src/core/deft_lerobot/lerobot')
 #: The gripper's action, its joint, and that joint fully open, in its unit (the profile).
@@ -93,7 +88,7 @@ class Expert:
         self.timeout_s = timeout_s
         self.marker = node.create_publisher(String, '/lerobot/episode', QOS_MARKER)
         self.reset = node.create_client(Trigger, '/sim/reset_task')
-        self.set_parameters = node.create_client(SetParameters, '/piper_sim/set_parameters')
+        self.set_parameters = node.create_client(SetParameters, '/deft_sim/set_parameters')
         self.stage = ActionClient(node, RunStage, '/run_stage')
         self.pose = ActionClient(node, MoveArmToNamedPose, '/move_arm_to_named_pose')
         self.gripper = ActionClient(node, ParallelGripperCommand, GRIPPER_ACTION)

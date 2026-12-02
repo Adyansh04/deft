@@ -6,7 +6,6 @@ The robot argument names the robot's packages (<robot>_description, <robot>_move
 <robot>_bringup), where both robot files and MoveIt's description come from.
 
 Needs the stack (the robot's bringup with moveit:=true), segment_objects and compute_grasps:
-    ros2 launch deft_skills skills.launch.py
     ros2 launch deft_skills skills.launch.py robot:=kinova_gen3
     ros2 launch deft_skills skills.launch.py use_sim_time:=true   # against Isaac Sim
 With a contact task's stages (run_stage; bringup's task_file starts task_scene):
@@ -75,7 +74,6 @@ def generate_launch_description() -> LaunchDescription:
         [
             DeclareLaunchArgument(
                 'robot',
-                default_value='piper',
                 description="The robot, by its packages' prefix (piper, kinova_gen3): its "
                 "description, MoveIt config and bringup's robot files.",
             ),

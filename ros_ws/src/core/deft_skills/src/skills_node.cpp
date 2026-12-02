@@ -138,7 +138,7 @@ struct GraspFailure
 
 /**
  * @class SkillsNode
- * @brief The Piper's manipulation skills on one table, as actions.
+ * @brief The arm's manipulation skills on one table, as actions.
  * @details Offers `move_arm_to_named_pose`, `view_workspace`, `find_objects`, `pick_object`,
  * `place_object` and, with a task (`task.file`), `run_stage` (deft_msgs actions) and the
  * `place_target` service. One skill runs at a time: a

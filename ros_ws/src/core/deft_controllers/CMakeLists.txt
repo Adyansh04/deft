@@ -13,20 +13,20 @@ find_package(std_srvs REQUIRED)
 find_package(urdf REQUIRED)
 
 # The motion law and the ONNX policy, without ROS: the node and the tests share them.
-add_library(piper_policy SHARED
+add_library(deft_policy SHARED
   src/joint_ramp.cpp
   src/policy.cpp
 )
-deft_target_defaults(piper_policy)
-target_include_directories(piper_policy PUBLIC
+deft_target_defaults(deft_policy)
+target_include_directories(deft_policy PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
-target_link_libraries(piper_policy PRIVATE onnxruntime::onnxruntime)
+target_link_libraries(deft_policy PRIVATE onnxruntime::onnxruntime)
 
 add_executable(policy_runner src/policy_runner.cpp)
 deft_target_defaults(policy_runner)
 target_link_libraries(policy_runner PRIVATE
-  piper_policy
+  deft_policy
   ${control_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
   ${moveit_msgs_TARGETS}
@@ -36,7 +36,7 @@ target_link_libraries(policy_runner PRIVATE
   urdf::urdf
 )
 
-install(TARGETS piper_policy
+install(TARGETS deft_policy
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
@@ -48,7 +48,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_joint_ramp test/test_joint_ramp.cpp)
   deft_target_defaults(test_joint_ramp)
-  target_link_libraries(test_joint_ramp piper_policy)
+  target_link_libraries(test_joint_ramp deft_policy)
 endif()
 
 ament_package()

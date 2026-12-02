@@ -1,12 +1,12 @@
 # deft_skills
 
-The Piper's manipulation skills on one table: move to a named pose, look at the workspace, find
+The robot's manipulation skills on one table: move to a named pose, look at the workspace, find
 objects by name, pick one and place it. Each skill is an action; a behaviour tree or a person
 calls them one at a time. `task_scene` keeps a contact task's parts in MoveIt's planning scene.
 
 ## Run
 
-With the stack (`piper_bringup` with `moveit:=true`), `segment_objects` and `compute_grasps`
+With the stack (the robot's bringup (`<robot>_bringup`) with `moveit:=true`), `segment_objects` and `compute_grasps`
 (`deft_perception`) running:
 
 ```bash
@@ -16,7 +16,7 @@ ros2 action send_goal /place_object deft_msgs/action/PlaceObject "{mode: free, r
 ```
 
 Against Isaac Sim, add `use_sim_time:=true` (`./scripts/run/sim.sh moveit` starts the simulator and
-the stack). `robot:=<prefix>` picks the robot (default `piper`): its `<prefix>_description`,
+the stack). `robot:=<prefix>` (required) picks the robot: its `<prefix>_description`,
 `<prefix>_moveit_config` and `<prefix>_bringup` packages supply MoveIt's description and both
 robot files below, as `robot:=kinova_gen3` does for the Kinova Gen3.
 
@@ -42,7 +42,7 @@ Topics in: the wrist camera's `/wrist_camera/color/image_raw`, `/wrist_camera/de
 TF. Calls: `segment_objects`, `compute_grasps`, MoveIt's `compute_ik` and `move_group`, and the
 gripper controller's `ParallelGripperCommand` action.
 
-Topics out, for RViz (`piper_bringup`'s `rviz/mission.rviz`), each latched (the last stays for a
+Topics out, for RViz (the robot's bringup (`<robot>_bringup`)'s `rviz/mission.rviz`), each latched (the last stays for a
 late viewer):
 
 | Topic | Type | What |
@@ -152,7 +152,7 @@ The ones to know:
   over an object are the robot's (overlay).
 - `view.*`: the views and the SRDF states that show the workspace (overlay).
 - `pick.*`, `place.*`: approach and lift heights (overlay), and `place.max_reach_m`, beyond which
-  the arm cannot come down from above (with the Piper's gripper straight down it reaches 0.08 to
+  the arm cannot come down from above (with the robot's gripper straight down it reaches 0.08 to
   0.12 m above the top within 0.33 m of its base).
 - `task.*`: the contact task (`task.file`), the speeds of its insertions and turns, the wrist's
   margin before a screw regrasps, and how far a stage's part may end from its goal. A task's

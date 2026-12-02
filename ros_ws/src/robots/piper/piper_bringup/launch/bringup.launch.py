@@ -193,7 +193,11 @@ def generate_launch_description():
                         [FindPackageShare('deft_controllers'), 'launch', 'policy_runner.launch.py']
                     )
                 ),
-                launch_arguments={'model_path': policy, 'use_sim_time': use_sim_time}.items(),
+                launch_arguments={
+                    'robot': 'piper',
+                    'model_path': policy,
+                    'use_sim_time': use_sim_time,
+                }.items(),
                 condition=IfCondition(NotEqualsSubstitution(policy, '')),
             ),
             IncludeLaunchDescription(
@@ -202,7 +206,11 @@ def generate_launch_description():
                         [FindPackageShare('deft_skills'), 'launch', 'task_scene.launch.py']
                     )
                 ),
-                launch_arguments={'task_file': task_file, 'use_sim_time': use_sim_time}.items(),
+                launch_arguments={
+                    'robot': 'piper',
+                    'task_file': task_file,
+                    'use_sim_time': use_sim_time,
+                }.items(),
                 condition=IfCondition(
                     AndSubstitution(moveit, NotEqualsSubstitution(task_file, ''))
                 ),

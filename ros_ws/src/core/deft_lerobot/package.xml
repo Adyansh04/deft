@@ -3,7 +3,7 @@
 <package format="3">
   <name>deft_lerobot</name>
   <version>0.1.0</version>
-  <description>LeRobot on the Piper's stack: a bridge node that serves the arm's state and wrist image over ZMQ and turns joint targets into MoveIt Servo jogs, and LeRobot's robot and teleoperator plugins for it.</description>
+  <description>LeRobot on deft's stack: a bridge node that serves the arm's state and wrist image over ZMQ and turns joint targets into MoveIt Servo jogs, and LeRobot's robot and teleoperator plugins for it.</description>
   <maintainer email="gupta.adyansh@gmail.com">Adyansh Gupta</maintainer>
   <license>BSD-3-Clause</license>
 

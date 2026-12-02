@@ -1,4 +1,4 @@
-"""Run a trained LeRobot policy on the Piper through deft_lerobot's bridge, for a set time.
+"""Run a trained LeRobot policy on the robot through deft_lerobot's bridge, for a set time.
 
 lerobot-rollout keeps only a real robot's ``.pos`` and ``.vel`` state, so a policy trained on the
 joints' efforts too gets a shorter state than it was trained on; this runner gives the policy the
@@ -25,8 +25,8 @@ from lerobot.policies.factory import get_policy_class, make_pre_post_processors
 from lerobot.processor import policy_output_to_transition, transition_to_policy_action
 from lerobot.utils.constants import OBS_STATE, OBS_STR
 from lerobot.utils.feature_utils import build_dataset_frame, hw_to_dataset_features
-from lerobot_robot_piper import PiperRos, PiperRosConfig
-from lerobot_robot_piper.piper_ros import JOINTS
+from lerobot_robot_deft import DeftRos, DeftRosConfig
+from lerobot_robot_deft.deft_ros import JOINTS
 
 log = logging.getLogger('run_policy')
 
@@ -50,7 +50,7 @@ def main() -> None:
     policy = get_policy_class(config.type).from_pretrained(args.policy, config=config)
     policy.to(device).eval()
     preprocessor, postprocessor = make_pre_post_processors(config, pretrained_path=args.policy)
-    robot = PiperRos(PiperRosConfig(endpoint=args.endpoint, images=args.images, effort=args.effort))
+    robot = DeftRos(DeftRosConfig(endpoint=args.endpoint, images=args.images, effort=args.effort))
     robot.connect()
     features = hw_to_dataset_features(robot.observation_features, OBS_STR)
     policy.reset()

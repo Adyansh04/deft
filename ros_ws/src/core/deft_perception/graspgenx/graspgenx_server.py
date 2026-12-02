@@ -225,7 +225,7 @@ class GraspModel:
             config.offset_mid_m,
             gripper_type=config.gripper_type,
             fingertip_depth=config.fingertip_depth_m,
-            name='piper',
+            name='deft_gripper',
         )
         self.sampler = GraspGenXSampler(model_cfg, gripper_info=gripper)
         self.run_planner = run_planner_on_object

@@ -4,7 +4,7 @@ Needs the stack with MoveIt Servo (bringup.launch.py motion:=true moveit:=true s
     ros2 launch deft_lerobot lerobot_bridge.launch.py use_sim_time:=true
 
 Parameters come in three layers, later wins: config/lerobot_bridge.yaml, the robot's profile
-(robot.yaml) and the robot's overlay for this node; both robot files default to the Piper's.
+(robot.yaml) and the robot's overlay for this node; both robot files come from the robot's bringup (robot:=<prefix>).
 """
 
 from launch import LaunchDescription
@@ -19,6 +19,11 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument(
+                'robot',
+                description="The robot, by its packages' prefix (piper, kinova_gen3): its "
+                "<robot>_bringup holds the robot files below.",
+            ),
+            DeclareLaunchArgument(
                 'use_sim_time',
                 default_value='false',
                 choices=['true', 'false'],
@@ -27,21 +32,21 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'robot_config',
                 default_value=PathJoinSubstitution(
-                    [FindPackageShare('piper_bringup'), 'config', 'robot.yaml']
+                    [FindPackageShare([LaunchConfiguration('robot'), '_bringup']), 'config', 'robot.yaml']
                 ),
-                description="The robot's profile (robot.* parameters). Default: the Piper's.",
+                description="The robot's profile (robot.* parameters). Default: the robot's, in <robot>_bringup/config.",
             ),
             DeclareLaunchArgument(
                 'robot_overrides',
                 default_value=PathJoinSubstitution(
                     [
-                        FindPackageShare('piper_bringup'),
+                        FindPackageShare([LaunchConfiguration('robot'), '_bringup']),
                         'config',
                         'overrides',
                         'lerobot_bridge.yaml',
                     ]
                 ),
-                description="The robot's values for this node. Default: the Piper's.",
+                description="The robot's values for this node. Default: the robot's, in <robot>_bringup/config.",
             ),
             Node(
                 package='deft_lerobot',

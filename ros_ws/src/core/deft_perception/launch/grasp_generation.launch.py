@@ -36,10 +36,23 @@ def generate_launch_description() -> LaunchDescription:
                 description="Python of the GraspGenX venv. Default: the dev image's.",
             ),
             DeclareLaunchArgument(
+                'robot',
+                description="The robot, by its packages' prefix (piper, kinova_gen3): its gripper's "
+                'description for GraspGenX is <robot>_bringup/config/overrides/'
+                'graspgenx_server.yaml.',
+            ),
+            DeclareLaunchArgument(
                 'server_config',
-                default_value=PathJoinSubstitution([share, 'config', 'graspgenx_server.yaml']),
-                description="The server's parameter YAML. Default: this package's "
-                'config/graspgenx_server.yaml.',
+                default_value=PathJoinSubstitution(
+                    [
+                        FindPackageShare([LaunchConfiguration('robot'), '_bringup']),
+                        'config',
+                        'overrides',
+                        'graspgenx_server.yaml',
+                    ]
+                ),
+                description="The server's parameter YAML, the robot's gripper for GraspGenX. "
+                "Default: the robot's.",
             ),
             DeclareLaunchArgument(
                 'config',

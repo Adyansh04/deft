@@ -1,6 +1,6 @@
 # deft_teleop
 
-Jogs the Piper from the keyboard through MoveIt Servo: the tool in Cartesian space, or one joint
+Jogs the arm from the keyboard through MoveIt Servo: the tool in Cartesian space, or one joint
 at a time, and the gripper. The keys become twists and joint jogs on Servo's input topics, the
 same ones a gamepad or SpaceMouse node would publish instead.
 
@@ -12,8 +12,8 @@ in a terminal of the dev container:
 ```bash
 ros2 run deft_teleop keyboard_jog --ros-args \
   --params-file "$(ros2 pkg prefix deft_teleop)/share/deft_teleop/config/keyboard_jog.yaml" \
-  --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/robot.yaml" \
-  --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/overrides/keyboard_jog.yaml"
+  --params-file "$(ros2 pkg prefix <robot>_bringup)/share/<robot>_bringup/config/robot.yaml" \
+  --params-file "$(ros2 pkg prefix <robot>_bringup)/share/<robot>_bringup/config/overrides/keyboard_jog.yaml"
 ```
 
 It reads keys from its terminal, so it runs with `ros2 run`, not from a launch file.
@@ -40,7 +40,7 @@ action.
 `config/keyboard_jog.yaml`: the speeds at x1 (0.05 m/s, 0.3 rad/s, joints 0.3 rad/s), the command
 rate (50 Hz), how long one key press keeps a command going (0.15 s) and the Servo topics. The
 frames, the arm's joints and the gripper (its action, joint, and open and closed positions) come
-from the robot's profile (`piper_bringup/config/robot.yaml`), the effort sent with gripper goals
+from the robot's profile (`<robot>_bringup/config/robot.yaml`), the effort sent with gripper goals
 from the robot's overlay (`config/overrides/keyboard_jog.yaml` there).
 
 ## Tests

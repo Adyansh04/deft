@@ -1,6 +1,6 @@
 # deft_controllers
 
-Trained policies on the Piper. `policy_runner` moves the arm with a reach policy (ONNX, from the
+Trained policies on the arm. `policy_runner` moves the arm with a reach policy (ONNX, from the
 Isaac Lab task in [`lab/`](../../../../lab/README.md)) through MoveIt Servo: the tool goes to a
 target pose, the joints moving under velocity and acceleration caps, and Servo checks every
 command for collisions, joint limits and singularities.
@@ -11,7 +11,7 @@ Bringup starts it, inactive, when given a policy (`policy.onnx`, with its `polic
 beside it) and Servo:
 
 ```bash
-ros2 launch piper_bringup bringup.launch.py hardware:=isaac motion:=true moveit:=true servo:=true policy:=/deft/data/policies/reach/policy.onnx
+ros2 launch <robot>_bringup bringup.launch.py hardware:=isaac motion:=true moveit:=true servo:=true policy:=/deft/data/policies/reach/policy.onnx
 ros2 service call /policy_runner/set_active std_srvs/srv/SetBool "{data: true}"
 ros2 topic pub --once /policy_runner/target_pose geometry_msgs/msg/PoseStamped "{header: {frame_id: base_link}, pose: {position: {x: 0.25, y: 0.0, z: 0.07}, orientation: {x: 1.0, y: 0.0, z: 0.0, w: 0.0}}}"
 ros2 service call /policy_runner/set_active std_srvs/srv/SetBool "{data: false}"

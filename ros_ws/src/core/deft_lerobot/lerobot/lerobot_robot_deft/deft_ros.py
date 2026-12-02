@@ -1,4 +1,4 @@
-"""LeRobot's ``piper_ros`` robot: the Piper through the stack's bridge node."""
+"""LeRobot's ``deft_ros`` robot: the robot the stack runs, through its bridge node."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import numpy as np
 from lerobot.robots import Robot
 
 from .bridge import BridgeClient, Observation
-from .config_piper_ros import PiperRosConfig
+from .config_deft_ros import DeftRosConfig
 
 _CORE = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location(
@@ -21,16 +21,17 @@ _spec = importlib.util.spec_from_file_location(
 robot_profile = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(robot_profile)
 
-#: The robot's profile: ``ROBOT_PROFILE``, else the Piper's (piper_bringup/config/robot.yaml).
-_PIPER = _CORE.parent / 'robots' / 'piper' / 'piper_bringup' / 'config' / 'robot.yaml'
-PROFILE = Path(os.environ.get('ROBOT_PROFILE', _PIPER))
+#: The robot's profile (its bringup's config/robot.yaml): ``ROBOT_PROFILE``, which must be set.
+PROFILE = Path(os.environ['ROBOT_PROFILE']) if 'ROBOT_PROFILE' in os.environ else None
 #: The arm's joints and the gripper, in the bridge's order: positions in rad, the gripper's in its
-#: joint's unit (m for the Piper's finger). Dataset features are named after them.
+#: joint's unit (as its controller takes it). Dataset features are named after them.
+if PROFILE is None:
+    raise RuntimeError('Set ROBOT_PROFILE to the robot\'s profile (<robot>_bringup/config/robot.yaml)')
 JOINTS = (*robot_profile.arm(robot_profile.load(PROFILE))['joints'], 'gripper')
 
 
-class PiperRos(Robot):
-    """The Piper through the stack: joint positions, efforts and camera images in, targets out.
+class DeftRos(Robot):
+    """The robot through the stack: joint positions, efforts and camera images in, targets out.
 
     Actions go to the bridge, which turns them into MoveIt Servo joint jogs (collision and limit
     checked) and gripper goals; a passive robot sends none. A camera's image is
@@ -40,10 +41,10 @@ class PiperRos(Robot):
         config: The robot's configuration.
     """
 
-    config_class = PiperRosConfig
-    name = 'piper_ros'
+    config_class = DeftRosConfig
+    name = 'deft_ros'
 
-    def __init__(self, config: PiperRosConfig) -> None:
+    def __init__(self, config: DeftRosConfig) -> None:
         super().__init__(config)
         self.config = config
         self._sizes = config.camera_sizes()

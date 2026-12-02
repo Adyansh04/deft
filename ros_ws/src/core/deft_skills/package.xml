@@ -3,7 +3,7 @@
 <package format="3">
   <name>deft_skills</name>
   <version>0.1.0</version>
-  <description>The Piper's manipulation skills on one table: named poses, viewing the workspace, finding, picking and placing objects by name.</description>
+  <description>The arm's manipulation skills on one table: named poses, viewing the workspace, finding, picking and placing objects by name.</description>
   <maintainer email="gupta.adyansh@gmail.com">Adyansh Gupta</maintainer>
   <license>BSD-3-Clause</license>
 
@@ -36,7 +36,6 @@
 
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
-  <exec_depend>piper_moveit_config</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
 

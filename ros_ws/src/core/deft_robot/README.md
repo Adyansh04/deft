@@ -26,7 +26,7 @@ palm, +y the closing axis.
 ## The gripper model
 
 `GripperModel` turns the gripper joint into the opening between the pads and back through a
-piecewise-linear table, so a prismatic finger (the Piper's `joint7`, 0 to 0.035 m, opens the pads
+piecewise-linear table, so a prismatic finger (the robot's `joint7`, 0 to 0.035 m, opens the pads
 0 to 70 mm) and a linkage that closes as its joint grows (a 2F-85) are described alike. Nodes work
 in openings and convert only where they talk to the gripper's controller.
 
@@ -56,7 +56,7 @@ environments, so they load `python/robot_profile.py` by path (installed to
 `python/robot_contract.py`'s `problems(profile, urdf, srdf, controllers)` lists what in a profile
 does not match the robot's URDF, SRDF and `controllers.yaml`: joints, frames, groups and states,
 the opening table against the gripper joint's limits, touch links and camera frames, and the
-controllers' joints. Each robot's bringup package runs it in a test (`piper_bringup`'s
+controllers' joints. Each robot's bringup package runs it in a test (the robot's bringup (`<robot>_bringup`)'s
 `test/test_robot_profile.py`).
 
 ## Tests
@@ -67,6 +67,6 @@ controllers' joints. Each robot's bringup package runs it in a test (`piper_brin
 
 The gripper table (prismatic and linkage, clamping, bad tables), the profile readers in C++ and
 Python (missing keys, wrong types, two arms), and the robot contract. `test/test_robot/` is a
-second robot that is not the Piper (seven joints named otherwise, two of them continuous, a gripper
+second robot that is not the arm (seven joints named otherwise, two of them continuous, a gripper
 on a revolute joint that closes non-linearly) with its URDF, SRDF, controllers and profile: the
-readers and the contract run on it, so nothing in the core can quietly assume the Piper.
+readers and the contract run on it, so nothing in the core can quietly assume the arm.

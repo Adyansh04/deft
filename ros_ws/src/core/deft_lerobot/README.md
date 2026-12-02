@@ -1,6 +1,6 @@
 # deft_lerobot
 
-[LeRobot](https://github.com/huggingface/lerobot) (Hugging Face) on the Piper's stack: recording
+[LeRobot](https://github.com/huggingface/lerobot) (Hugging Face) on the robot's stack: recording
 datasets while an operator drives the arm, and running LeRobot policies on it. LeRobot pins numpy
 below 2.3, which has no wheels for Lyrical's Python 3.14, so it runs in its own Python 3.12
 environment (`/opt/lerobot-venv`, from `docker/dev/lerobot/`) and reaches the stack through a
@@ -11,12 +11,12 @@ bridge node over ZMQ instead of rclpy.
   the overhead camera) and an episode marker (`/lerobot/episode`, latched `std_msgs/String`), and
   turns joint targets into MoveIt Servo joint jogs (so Servo checks collisions and joint limits)
   and gripper goals.
-- `lerobot/lerobot_robot_piper`: LeRobot's `piper_ros` robot. Observations: `joint1.pos` to
+- `lerobot/lerobot_robot_deft`: LeRobot's `deft_ros` robot. Observations: `joint1.pos` to
   `joint6.pos` (rad), `gripper.pos` (one finger's travel, m), with `--robot.effort=true` each
   joint's effort, and the cameras of `--robot.images` (default `wrist:480x640`; an image served
   larger is scaled down to its size, e.g. `overhead:360x640`); actions: the same joint positions
   as targets. `--robot.passive=true` sends no actions.
-- `lerobot/lerobot_teleoperator_piper`: LeRobot's `piper_stack` teleoperator, the arm's commanded
+- `lerobot/lerobot_teleoperator_deft`: LeRobot's `deft_stack` teleoperator, the arm's commanded
   positions as actions, so recording takes what the stack's own teleoperation (the keyboard jog)
   commands. The gripper's action is its measured opening: its controller publishes no command.
 - `lerobot/deft_lerobot.py`: LeRobot's command line with the two plugins registered (LeRobot finds
@@ -41,7 +41,7 @@ sequence services and actions a few times a minute.
 The stack with Servo, then the bridge (in the sim, on its clock):
 
 ```bash
-ros2 launch piper_bringup bringup.launch.py hardware:=isaac motion:=true moveit:=true servo:=true
+ros2 launch <robot>_bringup bringup.launch.py hardware:=isaac motion:=true moveit:=true servo:=true
 ros2 launch deft_lerobot lerobot_bridge.launch.py use_sim_time:=true
 ```
 
@@ -51,7 +51,7 @@ local (`HF_HUB_OFFLINE=1`, nothing goes to the Hugging Face Hub):
 ```bash
 cd /deft/ros_ws/src/core/deft_lerobot/lerobot
 HF_HUB_OFFLINE=1 PYTHONPATH=$PWD /opt/lerobot-venv/bin/python deft_lerobot.py record \
-    --robot.type=piper_ros --robot.passive=true --teleop.type=piper_stack \
+    --robot.type=deft_ros --robot.passive=true --teleop.type=deft_stack \
     --dataset.repo_id=local/pick_cube --dataset.root=/deft/data/lerobot/pick_cube \
     --dataset.push_to_hub=false --dataset.num_episodes=10 --dataset.episode_time_s=30 \
     --dataset.fps=15 --dataset.single_task="Pick up the red cube" --display_data=false
@@ -99,7 +99,7 @@ its mate (the simulator's ground truth). `run_policy.py` gives the policy the ro
 observation, efforts included, where `lerobot-rollout` keeps only a robot's `.pos` and `.vel`
 state.
 
-A LeRobot policy drives the arm through `piper_ros` without `passive`: its joint targets go
+A LeRobot policy drives the arm through `deft_ros` without `passive`: its joint targets go
 through Servo, so a target the arm cannot reach without a collision or past a joint limit stops
 it there. `deft_lerobot.py train` hands over to LeRobot's `lerobot-train`, and
 `deft_lerobot.py rollout` to `lerobot-rollout`, for a policy that observes no efforts.
@@ -121,8 +121,8 @@ is `jog_gain` (10 /s) times its distance to the target, capped at `max_jog_veloc
 when no target has come for `target_timeout_s` (0.5 s) the bridge stops jogging and Servo ramps
 the arm down. Parameters: `config/lerobot_bridge.yaml`, then the robot's profile (its arm's
 joints and trajectory controller, the gripper's joint and action) and its overlay for the bridge
-(the cameras and their topics, the gripper's deadband and effort), the Piper's in
-`piper_bringup/config/`.
+(the cameras and their topics, the gripper's deadband and effort), the robot's in
+`<robot>_bringup/config/`.
 
 ## Tests
 

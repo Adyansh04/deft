@@ -1,6 +1,6 @@
 # deft_estimation
 
-Contact and grasp estimates from the Piper's own feedback, with no force sensor: the external
+Contact and grasp estimates from the robot's own feedback, with no force sensor: the external
 wrench at the tool from the joint torques the motors report, and whether the gripper holds
 something.
 
@@ -38,8 +38,8 @@ ros2 launch deft_estimation state_estimator.launch.py use_sim_time:=true
 `config/state_estimator.yaml`: the arm (`arm`, empty for the only one), the grasp's opening (4 mm
 between the pads) and samples (20 at 200 Hz). The chain (the arm's base frame, TCP and joints) and
 the gripper (its joint and opening table) come from the robot's profile, and the grip torque that
-counts as pressing (`grasp_effort_threshold_nm`, 0.3 N m on the Piper) from the robot's overlay
-for this node (`piper_bringup/config/robot.yaml`, `config/overrides/state_estimator.yaml` there).
+counts as pressing (`grasp_effort_threshold_nm`, 0.3 N m on the arm) from the robot's overlay
+for this node (`<robot>_bringup/config/robot.yaml`, `config/overrides/state_estimator.yaml` there).
 The thresholds are for the real gripper; to be tuned at the arm.
 
 ## Tests

@@ -1,4 +1,4 @@
-"""The configuration of LeRobot's ``piper_ros`` robot."""
+"""The configuration of LeRobot's ``deft_ros`` robot."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ from dataclasses import dataclass
 from lerobot.robots import RobotConfig
 
 
-@RobotConfig.register_subclass('piper_ros')
+@RobotConfig.register_subclass('deft_ros')
 @dataclass
-class PiperRosConfig(RobotConfig):
-    """The Piper through the stack: deft_lerobot's bridge node serves it over ZMQ."""
+class DeftRosConfig(RobotConfig):
+    """The robot through the stack: deft_lerobot's bridge node serves it over ZMQ."""
 
     #: The bridge's endpoint.
     endpoint: str = 'tcp://127.0.0.1:5590'

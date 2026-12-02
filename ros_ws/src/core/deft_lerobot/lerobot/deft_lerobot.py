@@ -1,10 +1,10 @@
-"""LeRobot's command line with the Piper's plugins (``piper_ros``, ``piper_stack``) registered.
+"""LeRobot's command line with deft's plugins (``deft_ros``, ``deft_stack``) registered.
 
 LeRobot finds plugins only as installed packages; these run from the source instead, so this
 imports them before handing over to LeRobot's own script. Run with LeRobot's environment and this
 directory on the path (``PYTHONPATH=<this directory>``):
 
-  /opt/lerobot-venv/bin/python deft_lerobot.py record --robot.type=piper_ros ...
+  /opt/lerobot-venv/bin/python deft_lerobot.py record --robot.type=deft_ros ...
 
 The first argument picks the script (record, rollout, teleoperate, replay, train); the others go
 to it as they are.
@@ -15,8 +15,8 @@ from __future__ import annotations
 import importlib
 import sys
 
-import lerobot_robot_piper  # noqa: F401  (registers piper_ros)
-import lerobot_teleoperator_piper  # noqa: F401  (registers piper_stack)
+import lerobot_robot_deft  # noqa: F401  (registers deft_ros)
+import lerobot_teleoperator_deft  # noqa: F401  (registers deft_stack)
 
 SCRIPTS = {
     name: f'lerobot.scripts.lerobot_{name}'

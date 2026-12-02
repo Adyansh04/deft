@@ -53,7 +53,7 @@ namespace deft_bt
 
 /**
  * @class BtExecutor
- * @brief Runs piper's behaviour trees: one tree at a time, to its end, through the `run_tree`
+ * @brief Runs the stack's behaviour trees: one tree at a time, to its end, through the `run_tree`
  * action.
  * @details It registers the leaves and every tree file under `tree_directories` (each
  * `<BehaviorTree>` by its ID, so trees in one file can use subtrees from another). A goal names a
