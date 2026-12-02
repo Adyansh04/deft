@@ -46,7 +46,7 @@ from isaaclab_tasks.contrib.forge.forge_env_cfg import (
 from isaaclab_tasks.contrib.forge.forge_tasks_cfg import ForgePegInsert
 
 #: The repository, mounted at /deft in the simulator's image.
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[5]
 ROBOT = ROOT / 'ros_ws/src/robots/kinova_gen3'
 #: The robot description as the simulator imports it (the dev container's xacro writes it).
 SIM_URDF = ROOT / 'data/sim/kinova_gen3.urdf'

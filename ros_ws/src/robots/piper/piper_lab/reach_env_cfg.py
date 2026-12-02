@@ -1,7 +1,7 @@
 """The Piper's reach task: the tool centre point to a commanded pose over the table.
 
 After Isaac Lab's deployed UR10e reach task (``isaaclab_tasks.contrib.deploy.reach``), on the
-simulator's own robot USD, joint drives and table (``sim/robot.py``, ``sim/config/sim.yaml``), so a
+simulator's own robot USD, joint drives and table (``sim/robot.py``, ``piper_bringup/config/sim.yaml``), so a
 policy trained here drives the arm that Isaac Sim simulates for the stack. The joints, the
 action's offsets and scale, the motion caps and the rates are those of the stack's policy runner
 (``deft_controllers``' policy_runner.yaml), which runs the exported policy through MoveIt Servo:
@@ -34,7 +34,7 @@ from isaaclab_tasks.contrib.deploy.reach.reach_env_cfg import ReachEnvCfg
 from deft_lab.actions import RampedJointPositionActionCfg
 
 #: The repository: ``sim/`` holds the simulator's robot import and configuration.
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[5]
 #: The stack's policy runner configuration: it sets the joints, the action's offsets and scale, the
 #: motion caps and the rates the task trains with.
 RUNNER_CONFIG = (
@@ -119,7 +119,7 @@ class PiperReachEnvCfg(ReachEnvCfg):
     def __post_init__(self):
         """Fill the template with the Piper, its table, actions, targets and randomisation."""
         super().__post_init__()
-        sim_cfg = yaml.safe_load((ROOT / 'sim' / 'config' / 'sim.yaml').read_text())
+        sim_cfg = yaml.safe_load((ROOT / 'ros_ws' / 'src' / 'robots' / 'piper' / 'piper_bringup' / 'config' / 'sim.yaml').read_text())
         controller = policy_runner()
         joints = controller['joints']
         start = dict(zip(joints, controller['action_offset'], strict=True))
