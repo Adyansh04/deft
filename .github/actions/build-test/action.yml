@@ -1,0 +1,71 @@
+# Builds and tests the checkout in the dev image: format, ruff and shellcheck, the build (ccache
+# kept between runs), and the tests that need no simulator, hardware or GPU, for the core and
+# every robot folder present (manage.sh's format, lint, build and test, without clang-tidy).
+name: build and test
+description: Lint, build and test the checkout in the dev image
+inputs:
+  image:
+    description: The dev image to run in
+    required: true
+  cache-key:
+    description: The ccache key's prefix (one per robot, so each keeps a warm cache)
+    required: true
+runs:
+  using: composite
+  steps:
+    # The image unpacks to more than the runner's free space.
+    - name: Make room for the image
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        docker system prune -af >/dev/null
+
+    # The checkout is mounted where the stack expects it; root, as the runner's user differs.
+    - name: Start the dev container
+      shell: bash
+      run: |
+        docker run -d --name dev --user root -e CCACHE_DIR=/deft/.ccache \
+          -v "${GITHUB_WORKSPACE}:/deft" -w /deft "${{ inputs.image }}" sleep infinity
+
+    - name: Format, ruff and shellcheck
+      shell: bash
+      run: |
+        docker exec dev bash -c '
+          set -e
+          shopt -s globstar nullglob
+          files=(ros_ws/src/core/**/*.{hpp,cpp} ros_ws/src/robots/**/*.{hpp,cpp})
+          ((${#files[@]} == 0)) || clang-format --style=file --dry-run --Werror "${files[@]}"
+          ruff check .
+          shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/*/*.sh ros_ws/src/robots/*/scripts/**/*.sh'
+
+    - uses: actions/cache@v6
+      with:
+        path: .ccache
+        key: ${{ inputs.cache-key }}-${{ github.sha }}
+        restore-keys: ${{ inputs.cache-key }}-
+
+    # Capped: the runner has 4 cores and 16 GB, and a MoveIt translation unit takes 2 to 3 GB.
+    - name: Build
+      shell: bash
+      run: |
+        docker exec dev bash -c '
+          source /opt/ros/lyrical/setup.bash && cd ros_ws &&
+          MAKEFLAGS=-j2 colcon build --symlink-install --parallel-workers 2 \
+            --event-handlers console_cohesion+ --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_LINKER_TYPE=MOLD'
+
+    - name: Test
+      shell: bash
+      run: |
+        docker exec dev bash -c '
+          source /opt/ros/lyrical/setup.bash && cd ros_ws && source install/setup.bash
+          ours=$(find src/core src/robots -name package.xml -not -path "*/test/*" -exec dirname {} \; \
+            2>/dev/null | xargs -n1 basename | paste -sd"|")
+          status=0
+          colcon test --packages-select-regex "^(${ours})$" --return-code-on-test-failure \
+            --event-handlers console_cohesion+ || status=1
+          colcon test-result --verbose || status=1
+          shopt -s nullglob
+          suites=(/deft/sim/test /deft/ros_ws/src/robots/*/sim_test)
+          python3 -m pytest -q -p no:cacheprovider "${suites[@]}" || status=1
+          exit "${status}"'

@@ -1,30 +1,31 @@
 # Builds the dev image (docker/dev/Dockerfile) and publishes it to GHCR under the hash of its
 # inputs (scripts/dev-image-tag.sh), so manage.sh pulls it instead of building. A registry probe
 # skips the build when that tag exists. Built with the default user IDs (1000:1000); manage.sh
-# builds locally on a machine whose IDs differ.
+# builds locally on a machine whose IDs differ. ci.yml calls it before its checks, so a pull request
+# that changes docker/dev is checked in the image it makes.
 name: dev image
 
 on:
-  push:
-    branches: [main]
-    paths: [docker/dev/**, scripts/dev-image-tag.sh, .github/workflows/dev-image.yml]
+  workflow_call:
+    outputs:
+      ref:
+        description: The image's name and tag for this checkout's docker/dev.
+        value: ${{ jobs.dev-image.outputs.ref }}
   workflow_dispatch:
-
-concurrency:
-  group: dev-image-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
   packages: write
 
 env:
-  IMAGE: ghcr.io/adyansh04/deft-dev
+  IMAGE: ghcr.io/adyansh04/piper-stack-dev
 
 jobs:
   dev-image:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      ref: ${{ steps.tag.outputs.ref }}
     steps:
       - uses: actions/checkout@v7
 
