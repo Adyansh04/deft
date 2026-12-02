@@ -9,8 +9,10 @@ import pytest
 import task
 
 TASKS = Path(__file__).resolve().parents[2] / 'tasks'
-#: Top-down reach of the arm (sim.yaml): the gripper pointing down reaches about this far.
-TOP_DOWN_REACH_M = 0.33
+#: Top-down reach of the arm a task is set up for (its sim.yaml): the gripper pointing down
+#: reaches about this far, the Piper's 0.33 m unless named here (the Kinova Gen3's 0.7 m).
+TOP_DOWN_REACH_M = {'peg_in_hole': 0.7}
+PIPER_TOP_DOWN_REACH_M = 0.33
 
 
 def write_cube_stl(path: Path, size_mm: float) -> None:
@@ -46,7 +48,8 @@ def test_a_printed_mass_follows_the_cad_volume(tasks: dict[str, task.Task]) -> N
 def test_loose_parts_start_within_the_top_down_reach(tasks: dict[str, task.Task]) -> None:
     for t in tasks.values():
         for name, T in t.states['start'].items():
-            assert np.hypot(*T[:2, 3]) < TOP_DOWN_REACH_M, f'{t.name}.{name}'
+            reach_m = TOP_DOWN_REACH_M.get(t.name, PIPER_TOP_DOWN_REACH_M)
+            assert np.hypot(*T[:2, 3]) < reach_m, f'{t.name}.{name}'
 
 
 def test_goal_poses_are_in_the_frames_they_name(tasks: dict[str, task.Task]) -> None:
