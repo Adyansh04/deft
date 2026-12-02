@@ -67,8 +67,9 @@
       wrist_radius_m: 0.1
 
     task:
-      # Required by the contact stages (run_stage), which read the gripper joint as one finger's
-      # travel in metres, as the Piper's: no Gen3 task uses them yet. Values as the Piper's.
+      # Each finger's opening from closed, metres (the profile's opening table turns it into the
+      # knuckle): a finger stopped nearer than this holds nothing, and fingers stopped on a part
+      # are sent this much further in, a squeeze that keeps it centred.
       held_min_m: 0.0003
       squeeze_m: 0.003
       # A screw lets go and turns the wrist back half a turn this far from the wrist joint's limits,
