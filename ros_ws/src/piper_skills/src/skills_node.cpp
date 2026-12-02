@@ -15,6 +15,7 @@
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -43,14 +44,14 @@
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
+#include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
-#include <sensor_msgs/msg/point_field.hpp>
-#include <sensor_msgs/point_cloud2_iterator.hpp>
 #include <shape_msgs/msg/solid_primitive.hpp>
 #include <tf2/exceptions.hpp>
 #include <tf2_eigen/tf2_eigen.hpp>
 #include <tf2_ros/buffer.hpp>
 #include <tf2_ros/transform_listener.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
 
 #include "piper_skills/arm_motion.hpp"
 #include "piper_skills/camera_capture.hpp"
@@ -63,6 +64,7 @@
 #include "piper_skills/stage_runner.hpp"
 #include "piper_skills/task_stages.hpp"
 #include "piper_skills/view_planner.hpp"
+#include "piper_skills/visualization.hpp"
 
 namespace piper_skills
 {
@@ -157,6 +159,13 @@ public:
             segment_service_, rclcpp::ServicesQoS(), clients_group_);
         grasp_client_ = create_client<piper_msgs::srv::ComputeGrasps>(
             grasp_service_, rclcpp::ServicesQoS(), clients_group_);
+        // What perception found and the grasps weighed, for RViz; the last stays for late viewers.
+        const auto latched = rclcpp::QoS(1).reliable().transient_local();
+        segmentation_pub_ = create_publisher<sensor_msgs::msg::Image>("~/segmentation", latched);
+        object_points_pub_ =
+            create_publisher<sensor_msgs::msg::PointCloud2>("~/object_points", latched);
+        objects_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("~/objects", latched);
+        grasps_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("~/grasps", latched);
         scene_ =
             std::make_shared<SceneClient>(*this, clients_group_, motion_settings_.service_wait);
         if (!task_stages_.empty())
@@ -340,6 +349,8 @@ private:
         pregrasp_m_ = param<double>("pick.pregrasp_m", 0.06);
         lift_m_ = param<double>("pick.lift_m", 0.06);
         max_candidates_ = static_cast<std::size_t>(param<std::int64_t>("pick.max_candidates", 15));
+        shown_grasps_ =
+            static_cast<std::size_t>(param<std::int64_t>("visualization.max_grasps", 20));
         pick_attempts_ = static_cast<int>(param<std::int64_t>("pick.attempts", 3));
 
         release_height_m_ = param<double>("place.release_height_m", 0.01);
@@ -684,6 +695,8 @@ private:
             return std::unexpected(std::format("segmentation failed: {}", response->message));
         }
         std::vector<Found> found;
+        cv::Mat overlay = cv_bridge::toCvCopy(*frame.colour, "rgb8")->image;
+        std::size_t drawn = 0;
         for (const auto & segment : response->segments)
         {
             const cv::Mat full(
@@ -699,6 +712,7 @@ private:
             try
             {
                 cv_bridge::toCvCopy(segment.mask, "mono8")->image.copyTo(full(roi));
+                drawMask(overlay, full, std::format("{} {:.2f}", prompt, segment.score), drawn++);
             }
             catch (const std::exception & error)
             {
@@ -752,7 +766,43 @@ private:
         std::ranges::sort(found, [](const Found & a, const Found & b) {
             return a.object.score > b.object.score;
         });
+        showFound(*frame.colour, overlay, found);
         return found;
+    }
+
+    /// The masks over the image, and the objects kept with their points, for RViz.
+    void showFound(
+        const sensor_msgs::msg::Image & colour,
+        const cv::Mat & overlay,
+        const std::vector<Found> & found)
+    {
+        segmentation_pub_->publish(
+            *cv_bridge::CvImage(colour.header, "rgb8", overlay).toImageMsg());
+        std::vector<piper_msgs::msg::DetectedObject> objects;
+        std::vector<Eigen::Vector3d> points;
+        for (const Found & f : found)
+        {
+            objects.push_back(f.object);
+            points.insert(points.end(), f.points.begin(), f.points.end());
+        }
+        objects_pub_->publish(objectMarkers(objects));
+        object_points_pub_->publish(pointCloud(points, planning_frame_, colour.header.stamp));
+    }
+
+    /// The ranked grasps (the first visualization.max_grasps) and the one being tried, for RViz.
+    void showGrasps(
+        const std::vector<GraspCandidate> & candidates,
+        const GraspRanking & ranking,
+        std::optional<std::size_t> tried)
+    {
+        const auto shown = ranking.order | std::views::take(shown_grasps_);
+        grasps_pub_->publish(graspMarkers(
+            candidates,
+            std::vector<std::size_t>(shown.begin(), shown.end()),
+            tried,
+            grasp_filter_.pads,
+            planning_frame_,
+            now()));
     }
 
     /// Looks through the views in order and returns the first view's finds.
@@ -800,36 +850,7 @@ private:
             return std::unexpected(std::format("{} is not offered", grasp_service_));
         }
         auto request = std::make_shared<piper_msgs::srv::ComputeGrasps::Request>();
-        auto & cloud = request->object_cloud;
-        cloud.header.frame_id = planning_frame_;
-        cloud.header.stamp = now();
-        for (std::uint32_t i = 0; i < 3; ++i)
-        {
-            sensor_msgs::msg::PointField field;
-            field.name = std::string(1, "xyz"[i]);
-            field.offset = 4 * i;
-            field.datatype = sensor_msgs::msg::PointField::FLOAT32;
-            field.count = 1;
-            cloud.fields.push_back(field);
-        }
-        cloud.height = 1;
-        cloud.width = static_cast<std::uint32_t>(object.points.size());
-        cloud.point_step = 12;
-        cloud.row_step = cloud.point_step * cloud.width;
-        cloud.is_dense = true;
-        cloud.data.resize(static_cast<std::size_t>(cloud.row_step));
-        sensor_msgs::PointCloud2Iterator<float> x(cloud, "x");
-        sensor_msgs::PointCloud2Iterator<float> y(cloud, "y");
-        sensor_msgs::PointCloud2Iterator<float> z(cloud, "z");
-        for (const Eigen::Vector3d & p : object.points)
-        {
-            *x = static_cast<float>(p.x());
-            *y = static_cast<float>(p.y());
-            *z = static_cast<float>(p.z());
-            ++x;
-            ++y;
-            ++z;
-        }
+        request->object_cloud = pointCloud(object.points, planning_frame_, now());
         auto future = grasp_client_->async_send_request(request);
         if (future.wait_for(grasp_timeout_) != std::future_status::ready)
         {
@@ -992,6 +1013,7 @@ private:
         }
         const GraspRanking ranking =
             rankGrasps(*candidates, grasp_filter_, top_.center.z(), object_top_m, *approach);
+        showGrasps(*candidates, ranking, std::nullopt);
         if (ranking.order.empty())
         {
             return std::unexpected(
@@ -1056,6 +1078,7 @@ private:
                     why = above.error();
                     continue;
                 }
+                showGrasps(candidates, ranking, ranking.order[k]);
                 if (attempts++ >= pick_attempts_)
                 {
                     return std::unexpected(
@@ -1542,6 +1565,10 @@ private:
     rclcpp::CallbackGroup::SharedPtr clients_group_;
     rclcpp::Client<piper_msgs::srv::SegmentObjects>::SharedPtr segment_client_;
     rclcpp::Client<piper_msgs::srv::ComputeGrasps>::SharedPtr grasp_client_;
+    rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr segmentation_pub_;
+    rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr object_points_pub_;
+    rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr objects_pub_;
+    rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr grasps_pub_;
     rclcpp_action::Server<piper_msgs::action::MoveArmToNamedPose>::SharedPtr named_pose_server_;
     rclcpp_action::Server<piper_msgs::action::ViewWorkspace>::SharedPtr view_server_;
     rclcpp_action::Server<piper_msgs::action::FindObjects>::SharedPtr find_server_;
@@ -1591,6 +1618,7 @@ private:
     double pregrasp_m_{0.08};
     double lift_m_{0.08};
     std::size_t max_candidates_{15};
+    std::size_t shown_grasps_{20};
     int pick_attempts_{3};
     double release_height_m_{0.01};
     double place_approach_m_{0.08};

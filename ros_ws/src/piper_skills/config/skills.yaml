@@ -137,6 +137,12 @@
       max_candidates: 15
       attempts: 3
 
+    # For RViz (piper_bringup's mission.rviz): ~/segmentation (the masks over the image),
+    # ~/object_points and ~/objects (what was kept), ~/grasps (the ranked grasps, the one tried
+    # green). Ranked grasps drawn at most.
+    visualization:
+      max_grasps: 20
+
     place:
       # The object's bottom is released this far above the top; the fingers come from and leave to
       # this far above the release, metres.
