@@ -14,7 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Isaac Lab at its release tag, in a uv venv on Kit's own Python, as its own image does: its
-# packages resolve from uv.lock, and isaaclab.sh keeps Isaac Sim importable.
+# packages resolve from uv.lock, and isaaclab.sh keeps Isaac Sim importable. RSL-RL trains deft's
+# own tasks; rl_games is FORGE's trainer (its insertion tasks ship rl_games settings only).
 ARG ISAACLAB_REF=v3.0.0
 ARG UV_VERSION=0.13.5
 ENV ISAACSIM_ROOT_PATH=/isaac-sim \
@@ -29,7 +30,7 @@ RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | env UV_INSTALL_
     && ln -sf "${ISAACSIM_ROOT_PATH}" "${ISAACLAB_PATH}/_isaac_sim" \
     && uv venv --seed "${VIRTUAL_ENV}" \
     && cd "${ISAACLAB_PATH}" \
-    && uv sync --frozen --inexact --extra rsl-rl --no-install-package imageio-ffmpeg \
+    && uv sync --frozen --inexact --extra rsl-rl --extra rl-games --no-install-package imageio-ffmpeg \
     && ./isaaclab.sh -p tools/install_deps.py apt source \
     && ./isaaclab.sh -p -c "from isaaclab.cli.commands.install import _repoint_prebundle_packages; _repoint_prebundle_packages()" \
     && rm -rf /var/lib/apt/lists/* /root/.cache/uv
