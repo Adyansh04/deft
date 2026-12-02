@@ -131,14 +131,14 @@ def render(app, cfg: dict, args: argparse.Namespace) -> None:
     usd, urdf = robot.import_robot(
         Path(r['urdf']), Path(r['usd_cache']), r['packages'], r['drives']
     )
-    arm = stage.DefinePrim(Sdf.Path('/World/piper'), 'Xform')
+    arm = stage.DefinePrim(Sdf.Path('/World/robot'), 'Xform')
     arm.GetReferences().AddReference(usd)
     engine = cfg['app']['engine']
     arm.GetVariantSet('Physics').SetVariantSelection(simulator.PHYSICS_VARIANTS[engine])
     if engine == 'newton':
-        robot.set_mujoco_gains(stage, '/World/piper', r['drives'])
+        robot.set_mujoco_gains(stage, '/World/robot', r['drives'])
     app.update()
-    pose_arm(stage, '/World/piper', spec.preview.get('arm', {}))
+    pose_arm(stage, '/World/robot', spec.preview.get('arm', {}))
     files = task_usd.build(spec, Path(r['usd_cache']).parent / 'tasks')
     prims = task_usd.add(stage, spec, files, state=args.state)
     if args.state != 'start':
@@ -195,7 +195,7 @@ def main() -> None:
     parser.add_argument('--task', type=Path, required=True, help="The task's directory")
     parser.add_argument('--state', choices=('start', 'goal'), default='start')
     parser.add_argument('--out', type=Path, required=True, help='Directory for the PNG files')
-    parser.add_argument('--config', default='/deft/sim/config/sim.yaml')
+    parser.add_argument('--config', required=True, help="The robot's sim config")
     parser.add_argument('--settle-s', type=float, default=2.0, help='Simulation time to settle')
     # SDF collision of the parts runs on the GPU pipeline.
     parser.add_argument('--device', default='cuda')

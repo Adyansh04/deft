@@ -344,7 +344,7 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         stop: Set by a signal to end the run.
     """
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-    node = rclpy.create_node('piper_sim')
+    node = rclpy.create_node('deft_sim')
     log = node.get_logger()
     executor = SingleThreadedExecutor()
     executor.add_node(node)
@@ -399,17 +399,17 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         usd, urdf = robot.import_robot(
             Path(r['urdf']), Path(r['usd_cache']), r['packages'], r['drives']
         )
-        prim = stage.DefinePrim(Sdf.Path('/World/piper'), 'Xform')
+        prim = stage.DefinePrim(Sdf.Path('/World/robot'), 'Xform')
         prim.GetReferences().AddReference(usd)
         # The importer's USD leaves its physics variant unselected: no bodies, no joints.
         prim.GetVariantSet('Physics').SetVariantSelection(PHYSICS_VARIANTS[cfg['app']['engine']])
         if cfg['app']['engine'] == 'newton':
-            count = robot.set_mujoco_gains(stage, '/World/piper', r['drives'])
+            count = robot.set_mujoco_gains(stage, '/World/robot', r['drives'])
             log.info(f'MuJoCo actuators given the drives of sim.yaml: {count}')
-            count = robot.set_sdf_collision(stage, '/World/piper', cfg['newton'])
+            count = robot.set_sdf_collision(stage, '/World/robot', cfg['newton'])
             log.info(f'Robot collision meshes made signed distance fields: {count}')
         app.update()
-        root = find_articulation_root(stage, '/World/piper')
+        root = find_articulation_root(stage, '/World/robot')
         arm = Arm(
             node, articulation_root=root, urdf=urdf, engine=cfg['app']['engine'], shadow=shadow
         )
@@ -422,7 +422,7 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         depth = None
         if camera['enabled']:
             body, T = robot.frame_in_body(urdf, camera['frame'])
-            body_path = find_body(stage, '/World/piper', body)
+            body_path = find_body(stage, '/World/robot', body)
             sensors.add_camera(
                 stage, f'{body_path}/wrist_camera', T, camera, float(cfg['app']['render_hz'])
             )
@@ -448,7 +448,7 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
             body, T = robot.frame_in_body(urdf, overhead['frame'])
             sensors.add_camera(
                 stage,
-                f'{find_body(stage, "/World/piper", body)}/overhead_camera',
+                f'{find_body(stage, "/World/robot", body)}/overhead_camera',
                 T,
                 overhead,
                 float(cfg['app']['render_hz']),

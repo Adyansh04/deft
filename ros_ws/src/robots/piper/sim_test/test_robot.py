@@ -11,9 +11,9 @@ import pytest
 import robot
 import yaml
 
-ROBOTS = Path(__file__).resolve().parents[2] / 'ros_ws/src/robots'
+ROBOTS = Path(__file__).resolve().parents[2]
 XACRO = ROBOTS / 'piper/piper_description/urdf/piper.urdf.xacro'
-CONFIG = Path(__file__).resolve().parents[1] / 'config/sim.yaml'
+CONFIG = ROBOTS / 'piper/piper_bringup/config/sim.yaml'
 
 
 @pytest.fixture(scope='module')

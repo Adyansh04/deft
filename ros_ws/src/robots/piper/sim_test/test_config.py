@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-ROS = Path(__file__).resolve().parents[2] / 'ros_ws' / 'src'
+ROS = Path(__file__).resolve().parents[3]
 
 
 def test_the_policy_runner_keeps_its_targets_inside_servos_joint_margin() -> None:
