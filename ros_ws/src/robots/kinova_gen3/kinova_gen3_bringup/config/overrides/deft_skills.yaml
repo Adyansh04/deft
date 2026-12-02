@@ -28,8 +28,8 @@
       size_m: [0.3, 0.5]
 
     view:
-      # Share of the image's bottom the fingers hide: none, the camera sits beside the gripper.
-      occluded_bottom: 0.0
+      # Share of the image's bottom the fingers hide: their tips show in its bottom corners.
+      occluded_bottom: 0.06
       # The workspace views and the SRDF states that show them (from ready the camera looks
       # straight down at the workspace from 0.43 m), tried in this order when a goal names none.
       names: [full, middle, left, right]
