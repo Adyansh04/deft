@@ -51,20 +51,15 @@ def place(stage: Usd.Stage, path: str, T: np.ndarray, type_name: str = 'Xform') 
     return prim
 
 
-def add_camera(
-    stage: Usd.Stage, path: str, T_optical: np.ndarray, cfg: dict, render_hz: float
-) -> None:
-    """Add the wrist camera and its publishers.
-
-    The image has the real colour camera's focal length with the principal point at its centre
-    and no distortion; the camera info describes exactly that image.
+def define_camera(stage: Usd.Stage, path: str, T_optical: np.ndarray, cfg: dict) -> None:
+    """Define a pinhole camera: centred principal point, no distortion.
 
     Args:
         stage: The stage.
-        path: The camera's prim path, under the body that carries it.
-        T_optical: The colour optical frame in that body (z forward, x right, y down).
-        cfg: sim.yaml's ``camera`` section.
-        render_hz: Frames rendered a second.
+        path: The camera's prim path.
+        T_optical: Its optical frame in the prim's parent (z forward, x right, y down).
+        cfg: ``width_px``, ``height_px``, the focal length ``fx_px`` and the render range
+            ``near_m`` to ``far_m``.
     """
     width_px, height_px = int(cfg['width_px']), int(cfg['height_px'])
     # USD cameras look along -z with y up: half a turn about x from the optical frame.
@@ -76,13 +71,33 @@ def add_camera(
     camera.CreateFocalLengthAttr(aperture_mm * float(cfg['fx_px']) / width_px)
     camera.CreateClippingRangeAttr(Gf.Vec2f(float(cfg['near_m']), float(cfg['far_m'])))
     camera.CreateProjectionAttr('perspective')
+
+
+def add_camera(
+    stage: Usd.Stage, path: str, T_optical: np.ndarray, cfg: dict, render_hz: float
+) -> None:
+    """Add a camera and its publishers: colour, and depth aligned to it when ``cfg['depth']``.
+
+    The image has the real colour camera's focal length with the principal point at its centre
+    and no distortion; the camera info describes exactly that image.
+
+    Args:
+        stage: The stage.
+        path: The camera's prim path, under the body that carries it.
+        T_optical: The colour optical frame in that body (z forward, x right, y down).
+        cfg: sim.yaml's ``camera`` or ``overhead_camera`` section.
+        render_hz: Frames rendered a second.
+    """
+    define_camera(stage, path, T_optical, cfg)
+    width_px, height_px = int(cfg['width_px']), int(cfg['height_px'])
     skip = frame_skip(render_hz, float(cfg['rate_hz']))
     helpers = {
         'Rgb': ('color/image_raw', 'rgb', cfg['color_frame_id']),
         'RgbInfo': ('color/camera_info', None, cfg['color_frame_id']),
-        'Depth': ('depth/image_raw', 'depth', cfg['depth_frame_id']),
-        'DepthInfo': ('depth/camera_info', None, cfg['depth_frame_id']),
     }
+    if cfg['depth']:
+        helpers['Depth'] = ('depth/image_raw', 'depth', cfg['depth_frame_id'])
+        helpers['DepthInfo'] = ('depth/camera_info', None, cfg['depth_frame_id'])
     values = [
         ('RenderProduct.inputs:cameraPrim', [usdrt.Sdf.Path(path)]),
         ('RenderProduct.inputs:width', width_px),

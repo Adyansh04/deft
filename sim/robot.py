@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -103,7 +104,7 @@ def _mesh_digest(xml: str, packages: dict[str, str]) -> str:
     return digest.hexdigest()
 
 
-def _prune(cache: Path, keep: int) -> None:
+def prune_cache(cache: Path, keep: int) -> None:
     """Delete all but the newest ``keep`` finished conversions in the cache."""
     finished = sorted(
         (d for d in cache.iterdir() if (d / 'done').is_file()),
@@ -111,8 +112,124 @@ def _prune(cache: Path, keep: int) -> None:
         reverse=True,
     )
     for old in finished[keep:]:
-        log.info('Removing the old robot conversion %s', old)
+        log.info('Removing the old conversion %s', old)
         shutil.rmtree(old, ignore_errors=True)
+
+
+def drive_gain(values: float | dict[str, float], joint: str) -> float:
+    """Return a drive gain for a joint: one number, or the value of the first regex it matches.
+
+    Raises:
+        KeyError: If no regex matches the joint.
+    """
+    if not isinstance(values, dict):
+        return float(values)
+    for pattern, value in values.items():
+        if re.fullmatch(pattern, joint):
+            return float(value)
+    raise KeyError(f'No drive gain matches joint {joint!r}')
+
+
+def set_mujoco_gains(stage, root: str, drives: dict) -> int:
+    """Give the robot's MuJoCo actuators sim.yaml's drive gains, per radian and per metre.
+
+    Isaac Sim 6.2's URDF importer copies the PhysX drives' gains, which are per degree on revolute
+    joints, into the MuJoCo variant's position actuators as they are: 57 times too soft under
+    Newton. A MuJoCo position actuator's force is gain * target - gain * q - damping * qdot.
+
+    Args:
+        stage: The stage, the robot's ``mujoco`` physics variant selected.
+        root: The robot's prim.
+        drives: sim.yaml's robot drives (stiffness and damping per joint regex).
+
+    Returns:
+        The number of actuators set.
+    """
+    from pxr import Usd, Vt
+
+    count = 0
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(root)):
+        if prim.GetTypeName() != 'MjcActuator':
+            continue
+        joint = prim.GetRelationship('mjc:target').GetTargets()[0].name
+        stiffness = drive_gain(drives['stiffness'], joint)
+        damping = drive_gain(drives['damping'], joint)
+        gain = list(prim.GetAttribute('mjc:gainPrm').Get())
+        bias = list(prim.GetAttribute('mjc:biasPrm').Get())
+        gain[0], bias[1], bias[2] = stiffness, -stiffness, -damping
+        prim.GetAttribute('mjc:gainPrm').Set(Vt.DoubleArray(gain))
+        prim.GetAttribute('mjc:biasPrm').Set(Vt.DoubleArray(bias))
+        count += 1
+    return count
+
+
+def set_sdf_collision(stage, root: str, newton: dict) -> int:
+    """Turn some links' collision meshes into signed distance fields (SDF) for Newton.
+
+    The URDF importer gives every link a convex hull, which under Newton collides with no SDF
+    mesh: fingers so made pass through a task's parts. The importer instances each link's collision
+    mesh, so each instance is made editable before its mesh is changed.
+
+    Args:
+        stage: The stage, the robot loaded.
+        root: The robot's prim.
+        newton: sim.yaml's newton section: ``sdf_links``, ``sdf_resolution`` (cells along a mesh's
+            longest side), ``sdf_band_m`` and ``contact_gap_m`` (metres), ``finger_material``.
+
+    Returns:
+        The number of meshes changed.
+    """
+    from pxr import PhysxSchema, Sdf, Usd, UsdPhysics, UsdShade
+
+    links = set(newton['sdf_links'])
+    pads = newton.get('finger_material')
+    material = None
+    if pads:
+        material = UsdShade.Material.Define(stage, Sdf.Path(f'{root}/Looks/finger_pads'))
+        api = UsdPhysics.MaterialAPI.Apply(material.GetPrim())
+        api.CreateStaticFrictionAttr(float(pads['static_friction']))
+        api.CreateDynamicFrictionAttr(float(pads['dynamic_friction']))
+        material.GetPrim().AddAppliedSchema('NewtonMaterialAPI')
+        for name, key in (
+            ('contact_stiffness', 'contactStiffness'),
+            ('contact_damping', 'contactDamping'),
+        ):
+            material.GetPrim().CreateAttribute(
+                f'newton:{key}', Sdf.ValueTypeNames.Float, custom=False
+            ).Set(float(pads[name]))
+    # A link's collision instance shares the link's name (its look is <link>_gray).
+    instances = [
+        prim
+        for prim in Usd.PrimRange(stage.GetPrimAtPath(root))
+        if prim.IsInstance()
+        and prim.GetName() in links
+        and prim.GetParent().GetName() == prim.GetName()
+    ]
+    real = Sdf.ValueTypeNames.Float
+    count = 0
+    for instance in instances:
+        instance.SetInstanceable(False)
+        for prim in Usd.PrimRange(instance):
+            if not prim.HasAPI(UsdPhysics.MeshCollisionAPI):
+                continue
+            UsdPhysics.MeshCollisionAPI(prim).GetApproximationAttr().Set('sdf')
+            PhysxSchema.PhysxSDFMeshCollisionAPI.Apply(prim).CreateSdfResolutionAttr(
+                int(newton['sdf_resolution'])
+            )
+            prim.AddAppliedSchema('NewtonSDFCollisionAPI')
+            for name, type_name, value in (
+                ('sdfMaxResolution', Sdf.ValueTypeNames.Int, int(newton['sdf_resolution'])),
+                ('sdfNarrowBandInner', real, -float(newton['sdf_band_m'])),
+                ('sdfNarrowBandOuter', real, float(newton['sdf_band_m'])),
+                ('contactGap', real, float(newton['contact_gap_m'])),
+            ):
+                prim.CreateAttribute(f'newton:{name}', type_name, custom=False).Set(value)
+            if material is not None:
+                UsdShade.MaterialBindingAPI.Apply(prim).Bind(
+                    material, UsdShade.Tokens.weakerThanDescendants, 'physics'
+                )
+            count += 1
+    return count
 
 
 def import_robot(
@@ -181,5 +298,5 @@ def import_robot(
     ).import_urdf()
     # Written last: a start cut off mid-import redoes it.
     done.write_text(key)
-    _prune(cache, KEEP_CONVERSIONS)
+    prune_cache(cache, KEEP_CONVERSIONS)
     return str(usd), xml

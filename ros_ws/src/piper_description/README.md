@@ -22,6 +22,7 @@ xacro "$(ros2 pkg prefix piper_description)/share/piper_description/urdf/piper.u
 | `motion_mode` | `joint` | `joint`, `cpv` or `mit` (MIT adds velocity and effort command interfaces) |
 | `collision_level`, `end_load` | `-1`, empty | Set at activation; the defaults keep the firmware's |
 | `wrist_camera` | `true` | The camera mount and the camera's frames |
+| `overhead_camera` | `true` | The overhead camera's optical frame in `world`, at `overhead_camera_xyz` (m) and `overhead_camera_rpy` (rad): 0.45 m up, in front of the work area and to the arm's right, looking at its middle 41 degrees down |
 | `prefix` | empty | Prefix of every link and joint name |
 
 ## Frames
@@ -33,13 +34,17 @@ named as Percipio's driver names them (`wrist_camera_link`, `wrist_camera_color_
 so the driver runs with `publish_tf:=false` next to `robot_state_publisher`. The lens offsets inside
 the camera are estimates until the hand-eye calibration at the arm.
 
+The overhead RGB camera has one frame, `overhead_camera_color_optical_frame`, fixed in `world`;
+calibration of the real camera sets its pose through the two arguments.
+
 ## Meshes
 
 - `meshes/*.STL`: AgileX's collision meshes, from
   [piper_ros](https://github.com/agilexrobotics/piper_ros) (MIT).
 - `meshes/visual/`: coloured visual meshes from
   [MuJoCo Menagerie's agilex_piper](https://github.com/google-deepmind/mujoco_menagerie/tree/main/agilex_piper)
-  (MIT), merged per link and colour.
+  (MIT), merged per link and colour. The xacro colours them as the real arm is: black housings,
+  base and fingers, brushed aluminium tubes.
 - `meshes/camera_mount.stl`: the wrist camera mount, from its STEP model.
 
 ## Tests

@@ -26,6 +26,9 @@ app:
   physics_hz: 200
   # Frames rendered a second; physics_hz must be a multiple of it.
   render_hz: 25
+  # DLSS's mode for RTX real-time, which denoises with it: 0 performance, 1 balanced, 2 quality,
+  # 3 auto. Performance renders the 640 x 480 wrist camera at 320 x 240 and upscales it.
+  dlss_exec_mode: 2
   # true: frames are paced to wall time. false: as fast as the GPU renders.
   real_time: true
   # With real_time: simulation seconds per wall second (0.5 tests a stack on a slow simulator).
@@ -36,6 +39,16 @@ app:
   run_s: null
 
 world:
+  # A task's parts on the table instead of the cubes, from tasks_dir/<task>/task.yaml at their
+  # start poses; null: the cubes. TASK overrides it.
+  task: null
+  tasks_dir: /piper-stack/tasks
+  # A seed (TASK_SEED overrides it) places the task's whole scene at random within task_jitter of
+  # where task.yaml puts it: up to xy_m along x and along y, up to yaw_deg about its centre. Data
+  # recorded on several seeds sees the fixture where it would stand on the real table. null: as
+  # task.yaml has it.
+  task_seed: null
+  task_jitter: {xy_m: 0.015, yaw_deg: 8.0}
   light_intensity: 1000.0
   floor_colour: [0.35, 0.35, 0.37]
   # The arm stands at the table's edge: the robot's base at the world origin on the top (z 0).
@@ -54,8 +67,9 @@ world:
     - {name: green_cube, colour: [0.1, 0.65, 0.2], size_m: 0.05, xy_m: [0.30, 0.10], mass_kg: 0.05}
     - {name: blue_cube, colour: [0.1, 0.25, 0.8], size_m: 0.05, xy_m: [0.34, 0.0], mass_kg: 0.05}
     - {name: yellow_cube, colour: [0.9, 0.8, 0.1], size_m: 0.05, xy_m: [0.24, 0.0], mass_kg: 0.05}
-  # Simulation time between two ground truth messages (sim/objects), seconds.
-  ground_truth_period_s: 0.5
+  # Simulation time between two ground truth messages (sim/objects), seconds: a screw follows its
+  # part's height from them (piper_skills).
+  ground_truth_period_s: 0.1
 
 camera:
   enabled: true
@@ -66,6 +80,8 @@ camera:
   namespace: wrist_camera
   color_frame_id: wrist_camera_color_optical_frame
   depth_frame_id: wrist_camera_depth_optical_frame
+  # Colour and depth aligned to it, as the real camera.
+  depth: true
   # The real camera's default mode (camera.launch.py) and its colour camera's focal length there
   # (factory calibration 803.1 px at 1280 x 960). The sim's principal point is centred and its
   # image undistorted; its camera_info says so.
@@ -77,6 +93,50 @@ camera:
   far_m: 5.0
   # Frames a second; the nearest of render_hz / n is used.
   rate_hz: 25.0
+
+# Newton (app.engine newton): MuJoCo-Warp with Newton's own collision pipeline, so meshes collide
+# through their signed distance fields (the task parts' threads, the USB-C connector).
+newton:
+  # Solver steps per physics step: 3 at 200 Hz is 600 Hz, what thread contacts were checked at.
+  substeps: 3
+  # Elliptic friction cones slip less in a grasp than pyramidal ones.
+  cone: elliptic
+  # Constraint rows and contacts the solver holds per world.
+  njmax: 2000
+  nconmax: 1000
+  # Robot links whose collision meshes become signed distance fields: a convex hull (the URDF
+  # importer's) does not collide with a task's SDF parts, so the fingers would pass through them.
+  # Cells along a mesh's longest side (256 on the 76 mm finger: 0.3 mm), and the field's band and
+  # the contact gap as task.yaml's contact, metres.
+  sdf_links: [link7, link8]
+  # A task's cable is jointed rigid bodies, which Isaac Sim's Newton takes only inside an
+  # articulation (not built yet): false loads the task without it, its plug a free part.
+  cable: false
+  sdf_resolution: 256
+  sdf_band_m: 0.002
+  contact_gap_m: 0.002
+  # Their pads' material, or null for Newton's default. The default contact is soft (a light part
+  # sinks 1-3 mm into a squeezing pad), and that give lets a held ring centre itself on its post:
+  # stiff pads (1e7 N/m) jammed it 4 mm above its seat (9 Nov). To fit to the real pads.
+  finger_material: null
+
+# The overhead RGB camera: a standard USB camera on a stand by the work area. Its optical frame is
+# in the robot description (piper.urdf.xacro's overhead_camera args: 0.45 m up, in front of the
+# work area and to the arm's right, looking at it 41 degrees down, so the arm does not hide the
+# parts); it publishes as a USB camera driver does, colour only.
+overhead_camera:
+  enabled: true
+  frame: overhead_camera_color_optical_frame
+  namespace: overhead_camera
+  color_frame_id: overhead_camera_color_optical_frame
+  depth: false
+  width_px: 1280
+  height_px: 720
+  # A 70 degree horizontal field of view.
+  fx_px: 914.0
+  near_m: 0.1
+  far_m: 5.0
+  rate_hz: 30.0
 
 shadow:
   # The joint states the twin follows, and where it publishes its own to compare with them.

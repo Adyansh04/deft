@@ -8,16 +8,22 @@ lerobot_bridge:
     joint_state_topic: "/joint_states"
     # The trajectory controller's reference: what the arm is commanded to, for the teleoperator.
     controller_state_topic: "/arm_controller/controller_state"
-    image_topic: "/wrist_camera/color/image_raw"
+    # The cameras each observe reply carries, by name (the plugins' camera keys), and their colour
+    # images (rgb8 or bgr8).
+    cameras: [wrist, overhead]
+    camera_topics: ["/wrist_camera/color/image_raw", "/overhead_camera/color/image_raw"]
+    # The recorder's episode marker (std_msgs/String, latched), passed through to the plugins.
+    episode_topic: "/lerobot/episode"
     # MoveIt Servo's joint jog input and command-type switch (piper_moveit_config's servo.yaml).
     jog_topic: "/servo_node/delta_joint_cmds"
     command_type_service: "/servo_node/switch_command_type"
     gripper_action: "/gripper_controller/gripper_cmd"
     # Joint jogs a second; Servo publishes at 100 Hz.
     jog_rate_hz: 100.0
-    # A joint's jog velocity is the gain (1/s) times its distance to the target, capped (rad/s).
-    jog_gain: 2.0
-    max_jog_velocity: 0.5
+    # A joint's jog velocity is the gain (1/s) times its distance to the target, capped (rad/s):
+    # 10/s tracks a policy's targets 0.1 s behind, as close as the recorded trajectories ran.
+    jog_gain: 10.0
+    max_jog_velocity: 1.0
     # The arm stops when no action has come for this long, in s (Servo then ramps it down).
     target_timeout_s: 0.5
     # Gripper targets closer than this to the last goal send none, in m; its grip effort, N m.
