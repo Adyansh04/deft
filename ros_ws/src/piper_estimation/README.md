@@ -16,8 +16,8 @@ ros2 launch piper_estimation state_estimator.launch.py use_sim_time:=true
 ## How it estimates
 
 - The wrench: the joint torques minus the arm's gravity torques (a KDL model built from the URDF's
-  masses) are taken as external, and mapped to a wrench at `tip_link` through the pseudo-inverse of
-  the Jacobian's transpose, expressed in `base_link`. Friction and the motors' current-to-torque
+  masses) are taken as external, and mapped to a wrench at the arm's TCP through the pseudo-inverse
+  of the Jacobian's transpose, expressed in the arm's base frame. Friction and the motors' current-to-torque
   error stay in the estimate, so it suits contact detection and coarse force feedback, not force
   control. Near singular poses (the folded rest pose) it means little.
 - The grasp: the gripper holds something while its torque stays above
@@ -35,9 +35,12 @@ ros2 launch piper_estimation state_estimator.launch.py use_sim_time:=true
 
 ## Parameters
 
-`config/state_estimator.yaml`: the chain (`base_link`, `tip_link`, `joint_names`), the gripper
-joint, and the grasp thresholds (0.3 N m, 4 mm, 20 samples at 200 Hz). The thresholds are for the
-real gripper; to be tuned at the arm.
+`config/state_estimator.yaml`: the arm (`arm`, empty for the only one), the grasp's opening (4 mm
+between the pads) and samples (20 at 200 Hz). The chain (the arm's base frame, TCP and joints) and
+the gripper (its joint and opening table) come from the robot's profile, and the grip torque that
+counts as pressing (`grasp_effort_threshold_nm`, 0.3 N m on the Piper) from the robot's overlay
+for this node (`piper_bringup/config/robot.yaml`, `config/overrides/state_estimator.yaml` there).
+The thresholds are for the real gripper; to be tuned at the arm.
 
 ## Tests
 

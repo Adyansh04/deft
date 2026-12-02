@@ -30,6 +30,7 @@
 #include "control_msgs/msg/joint_trajectory_controller_state.hpp"
 #include "moveit_msgs/srv/servo_command_type.hpp"
 #include "piper_lerobot/bridge_protocol.hpp"
+#include "piper_robot/robot_profile.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
@@ -78,48 +79,41 @@ class LeRobotBridge : public rclcpp::Node
 public:
     explicit LeRobotBridge(const rclcpp::NodeOptions & options)
         : Node("lerobot_bridge", options)
-        , arm_joints_(declare_parameter(
-              "arm_joints",
-              std::vector<std::string>{"joint1", "joint2", "joint3", "joint4", "joint5", "joint6"}))
-        , gripper_joint_(declare_parameter("gripper_joint", std::string("joint7")))
-        , gain_(declare_parameter("jog_gain", 10.0))
-        , max_velocity_rad_s_(declare_parameter("max_jog_velocity", 1.0))
-        , target_timeout_s_(declare_parameter("target_timeout_s", 0.5))
-        , gripper_deadband_m_(declare_parameter("gripper_deadband_m", 0.002))
-        , gripper_effort_nm_(declare_parameter("gripper_effort_nm", 1.0))
-        , endpoint_(declare_parameter("endpoint", std::string("tcp://127.0.0.1:5590")))
+        , robot_(piper_robot::readDrivenArm(*this))
+        , arm_joints_(robot_.arm.joints)
+        , gripper_joint_(robot_.gripper.joint)
+        , gain_(piper_robot::required<double>(*this, "jog_gain"))
+        , max_velocity_rad_s_(piper_robot::required<double>(*this, "max_jog_velocity"))
+        , target_timeout_s_(piper_robot::required<double>(*this, "target_timeout_s"))
+        , gripper_deadband_m_(piper_robot::required<double>(*this, "gripper_deadband_m"))
+        , gripper_effort_nm_(piper_robot::required<double>(*this, "gripper_effort_nm"))
+        , endpoint_(piper_robot::required<std::string>(*this, "endpoint"))
         , joints_(withGripper(arm_joints_, gripper_joint_))
-        , cameras_(declare_parameter("cameras", std::vector<std::string>{"wrist"}))
+        , cameras_(piper_robot::required<std::vector<std::string>>(*this, "cameras"))
         , measured_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , commanded_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , effort_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , images_(cameras_.size())
         , jog_pub_(
               create_publisher<control_msgs::msg::JointJog>(
-                  declare_parameter("jog_topic", std::string("/servo_node/delta_joint_cmds")),
+                  piper_robot::required<std::string>(*this, "jog_topic"),
                   rclcpp::SystemDefaultsQoS()))
         , command_type_(
-              create_client<ServoCommandType>(declare_parameter(
-                  "command_type_service", std::string("/servo_node/switch_command_type"))))
-        , gripper_(
-              rclcpp_action::create_client<GripperCommand>(
-                  this,
-                  declare_parameter(
-                      "gripper_action", std::string("/gripper_controller/gripper_cmd"))))
+              create_client<ServoCommandType>(
+                  piper_robot::required<std::string>(*this, "command_type_service")))
+        , gripper_(rclcpp_action::create_client<GripperCommand>(this, robot_.gripper.action))
     {
         joint_sub_ = create_subscription<sensor_msgs::msg::JointState>(
-            declare_parameter("joint_state_topic", std::string("/joint_states")),
+            piper_robot::required<std::string>(*this, "joint_state_topic"),
             rclcpp::SensorDataQoS(),
             [this](const sensor_msgs::msg::JointState & msg) { onJointState(msg); });
         reference_sub_ = create_subscription<control_msgs::msg::JointTrajectoryControllerState>(
-            declare_parameter(
-                "controller_state_topic", std::string("/arm_controller/controller_state")),
+            "/" + robot_.arm.trajectory_controller + "/controller_state",
             rclcpp::SensorDataQoS(),
             [this](const control_msgs::msg::JointTrajectoryControllerState & msg) {
                 onControllerState(msg);
             });
-        const auto topics = declare_parameter(
-            "camera_topics", std::vector<std::string>{"/wrist_camera/color/image_raw"});
+        const auto topics = piper_robot::required<std::vector<std::string>>(*this, "camera_topics");
         if (topics.size() != cameras_.size())
         {
             throw std::invalid_argument("cameras and camera_topics must have the same length");
@@ -136,14 +130,15 @@ public:
         }
         // Latched: a marker given before the bridge started still counts.
         episode_sub_ = create_subscription<std_msgs::msg::String>(
-            declare_parameter("episode_topic", std::string("/lerobot/episode")),
+            piper_robot::required<std::string>(*this, "episode_topic"),
             rclcpp::QoS(1).reliable().transient_local(),
             [this](const std_msgs::msg::String & msg) {
                 const std::scoped_lock lock(mutex_);
                 episode_ = msg.data;
             });
         timer_ = create_wall_timer(
-            std::chrono::duration<double>(1.0 / declare_parameter("jog_rate_hz", 100.0)),
+            std::chrono::duration<double>(
+                1.0 / piper_robot::required<double>(*this, "jog_rate_hz")),
             [this] { jog(); });
         server_ = std::jthread([this](const std::stop_token & stop) { serve(stop); });
         RCLCPP_INFO(get_logger(), "LeRobot bridge on %s", endpoint_.c_str());
@@ -389,6 +384,8 @@ private:
         return reply;
     }
 
+    // The arm and gripper from the robot's profile (robot.yaml), first: the members below use it.
+    piper_robot::DrivenArm robot_;
     std::vector<std::string> arm_joints_;
     std::string gripper_joint_;
     double gain_;

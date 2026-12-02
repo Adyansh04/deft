@@ -14,12 +14,14 @@
   <!-- cppzmq's header (cppzmq-dev) comes from the Dockerfile with libzmq. -->
   <depend>libzmq3-dev</depend>
   <depend>moveit_msgs</depend>
+  <depend>piper_robot</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_action</depend>
   <depend>rclcpp_components</depend>
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
 
+  <exec_depend>ament_index_python</exec_depend>
   <exec_depend>moveit_servo</exec_depend>
   <!-- scripts/expert_episodes.py -->
   <exec_depend>piper_msgs</exec_depend>

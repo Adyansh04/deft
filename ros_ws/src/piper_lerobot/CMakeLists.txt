@@ -6,6 +6,7 @@ find_package(piper_cmake REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(cppzmq REQUIRED)
 find_package(moveit_msgs REQUIRED)
+find_package(piper_robot REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
@@ -23,6 +24,7 @@ add_library(lerobot_bridge_component SHARED src/lerobot_bridge.cpp)
 piper_target_defaults(lerobot_bridge_component)
 target_link_libraries(lerobot_bridge_component PRIVATE
   piper_lerobot_protocol
+  piper_robot::piper_robot
   ${control_msgs_TARGETS}
   cppzmq
   ${moveit_msgs_TARGETS}

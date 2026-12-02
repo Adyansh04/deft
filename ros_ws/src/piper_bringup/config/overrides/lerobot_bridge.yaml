@@ -1,0 +1,11 @@
+# The Piper's values for piper_lerobot's bridge; they override its own config/lerobot_bridge.yaml.
+lerobot_bridge:
+  ros__parameters:
+    # The cameras each observe reply carries, by name (the plugins' camera keys, a dataset's
+    # features), and their colour images (rgb8 or bgr8).
+    cameras: [wrist, overhead]
+    camera_topics: ["/wrist_camera/color/image_raw", "/overhead_camera/color/image_raw"]
+    # Gripper targets closer than this to the last goal send none, in the gripper joint's unit (m:
+    # one finger's travel, the gripper's position in every frame); its grip effort, N m.
+    gripper_deadband_m: 0.002
+    gripper_effort_nm: 1.0

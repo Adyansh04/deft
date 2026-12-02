@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.util
+import os
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -11,8 +14,18 @@ from lerobot.robots import Robot
 from .bridge import BridgeClient, Observation
 from .config_piper_ros import PiperRosConfig
 
-#: The arm's joints and the gripper, in the bridge's order; positions in rad, the gripper's in m.
-JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6', 'gripper')
+_SRC = Path(__file__).resolve().parents[3]
+_spec = importlib.util.spec_from_file_location(
+    'robot_profile', _SRC / 'piper_robot' / 'python' / 'robot_profile.py'
+)
+robot_profile = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(robot_profile)
+
+#: The robot's profile: ``ROBOT_PROFILE``, else the Piper's (piper_bringup/config/robot.yaml).
+PROFILE = Path(os.environ.get('ROBOT_PROFILE', _SRC / 'piper_bringup' / 'config' / 'robot.yaml'))
+#: The arm's joints and the gripper, in the bridge's order: positions in rad, the gripper's in its
+#: joint's unit (m for the Piper's finger). Dataset features are named after them.
+JOINTS = (*robot_profile.arm(robot_profile.load(PROFILE))['joints'], 'gripper')
 
 
 class PiperRos(Robot):

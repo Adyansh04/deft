@@ -69,7 +69,7 @@ ros2 service call /task_scene/allow_contacts piper_msgs/srv/AllowContacts \
 
 | Service | Type | What it does |
 |---|---|---|
-| `~/attach` | `piper_msgs/srv/AttachPart` | Attaches a part to `tcp_link` (it may touch `touch_links`), or detaches it back into the world |
+| `~/attach` | `piper_msgs/srv/AttachPart` | Attaches a part to the arm's TCP (it may touch the gripper's touch links, both from the robot's profile), or detaches it back into the world |
 | `~/allow_contacts` | `piper_msgs/srv/AllowContacts` | Allows or forbids contacts between pairs of parts or links (`first[i]` with `second[i]`) in the allowed collision matrix |
 
 A stage that mates two parts allows their contact for its duration: MoveIt Servo halts the arm

@@ -3,7 +3,6 @@
 // allows.
 
 #include <chrono>
-#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <set>
@@ -18,11 +17,9 @@
 #include <geometric_shapes/shape_operations.h>
 #include <yaml-cpp/yaml.h>
 #include <Eigen/Geometry>
-#include <moveit/collision_detection/collision_matrix.hpp>
 #include <moveit_msgs/msg/attached_collision_object.hpp>
 #include <moveit_msgs/msg/collision_object.hpp>
 #include <moveit_msgs/msg/planning_scene.hpp>
-#include <moveit_msgs/msg/planning_scene_components.hpp>
 #include <piper_msgs/srv/allow_contacts.hpp>
 #include <piper_msgs/srv/attach_part.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -31,6 +28,7 @@
 #include <tf2_eigen/tf2_eigen.hpp>
 #include <tf2_msgs/msg/tf_message.hpp>
 
+#include "piper_robot/robot_profile.hpp"
 #include "piper_skills/scene_client.hpp"
 
 namespace piper_skills
@@ -129,15 +127,16 @@ public:
      */
     explicit TaskScene(const rclcpp::NodeOptions & options)
         : Node("task_scene", options)
-        , parts_(loadParts(declare_parameter("task_file", std::string())))
-        , frame_(declare_parameter("planning_frame", std::string("world")))
-        , tcp_link_(declare_parameter("tcp_link", std::string("tcp")))
-        , touch_links_(declare_parameter("touch_links", std::vector<std::string>{}))
-        , distance_m_(declare_parameter("position_tolerance_m", 0.0001))
-        , angle_rad_(declare_parameter("angle_tolerance_rad", 0.002))
+        , parts_(loadParts(piper_robot::required<std::string>(*this, "task_file")))
+        , robot_(piper_robot::readDrivenArm(*this))
+        , frame_(robot_.planning_frame)
+        , tcp_link_(robot_.arm.tcp_frame)
+        , touch_links_(robot_.gripper.touch_links)
+        , distance_m_(piper_robot::required<double>(*this, "position_tolerance_m"))
+        , angle_rad_(piper_robot::required<double>(*this, "angle_tolerance_rad"))
     {
         poses_sub_ = create_subscription<tf2_msgs::msg::TFMessage>(
-            declare_parameter("poses_topic", std::string("/sim/objects")),
+            piper_robot::required<std::string>(*this, "poses_topic"),
             rclcpp::QoS(10).reliable(),
             [this](const tf2_msgs::msg::TFMessage & msg) { onPoses(msg); });
         // The callbacks wait for move_group: its answers come on a group of their own.
@@ -158,7 +157,7 @@ public:
                 onAllow(*request, *response);
             });
         timer_ = create_wall_timer(
-            std::chrono::duration<double>(declare_parameter("update_period_s", 0.1)),
+            std::chrono::duration<double>(piper_robot::required<double>(*this, "update_period_s")),
             [this] { update(); });
         RCLCPP_INFO(get_logger(), "Task scene: %zu parts", parts_.size());
     }
@@ -273,29 +272,9 @@ private:
 
     void onAllow(const AllowContacts::Request & request, AllowContacts::Response & response)
     {
-        if (request.first.size() != request.second.size() || request.first.empty())
-        {
-            response.success = false;
-            response.message = "first and second must name the same, non-zero number of objects";
-            return;
-        }
-        // The matrix goes back whole: a diff with a matrix replaces the scene's.
-        const auto current =
-            scene_->get(moveit_msgs::msg::PlanningSceneComponents::ALLOWED_COLLISION_MATRIX);
-        if (!current)
-        {
-            response.success = false;
-            response.message = current.error();
-            return;
-        }
-        collision_detection::AllowedCollisionMatrix acm(current->allowed_collision_matrix);
-        for (std::size_t i = 0; i < request.first.size(); ++i)
-        {
-            acm.setEntry(request.first[i], request.second[i], request.allowed);
-        }
-        moveit_msgs::msg::PlanningScene diff;
-        acm.getMessage(diff.allowed_collision_matrix);
-        if (const auto applied = scene_->apply(std::move(diff)); !applied)
+        if (const auto applied =
+                scene_->allowContacts(request.first, request.second, request.allowed);
+            !applied)
         {
             response.success = false;
             response.message = applied.error();
@@ -306,6 +285,8 @@ private:
     }
 
     std::unordered_map<std::string, std::vector<shape_msgs::msg::Mesh>> parts_;
+    // The arm and gripper from the robot's profile (robot.yaml): the members below use it.
+    piper_robot::DrivenArm robot_;
     std::string frame_;
     std::string tcp_link_;
     std::vector<std::string> touch_links_;
