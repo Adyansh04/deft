@@ -155,7 +155,9 @@ public:
         bool keep_tare = false);
 
     /**
-     * @brief Joint positions that put the TCP at a pose without collisions.
+     * @brief Joint positions near the current ones that put the TCP at a pose without collisions.
+     * @details The nearest of several answers of MoveIt's IK, each joint without limits turned to
+     * the value nearest its current one. Blocks for up to six IK timeouts.
      *
      * @param[in] tcp The TCP's pose in the planning frame.
      *

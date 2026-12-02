@@ -3,13 +3,16 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstddef>
 #include <expected>
 #include <format>
 #include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -41,6 +44,8 @@ constexpr double kMoveMarginS = 10.0;
 // come to rest.
 constexpr auto kGuardedPoll = std::chrono::milliseconds(50);
 constexpr auto kGuardedCancelWait = std::chrono::seconds(5);
+// IK answers compared to find the configuration nearest the current joints.
+constexpr int kIkSamples = 6;
 
 }  // namespace
 
@@ -201,30 +206,61 @@ std::expected<JointValues, std::string> ArmMotion::ik(const Eigen::Isometry3d & 
     ik.pose_stamped.pose = tf2::toMsg(tcp);
     ik.timeout = rclcpp::Duration(settings_.ik_timeout);
     moveit::core::robotStateToRobotStateMsg(*current, ik.robot_state);
-    auto future = ik_client_->async_send_request(request);
-    if (future.wait_for(settings_.ik_timeout + settings_.service_wait) != std::future_status::ready)
-    {
-        ik_client_->remove_pending_request(future);
-        return std::unexpected("compute_ik did not answer");
-    }
-    const auto response = future.get();
-    if (response->error_code.val != moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
-    {
-        return std::unexpected(
-            std::format(
-                "no IK solution ({})", moveit::core::errorCodeToString(response->error_code)));
-    }
+
+    // A sampling solver returns any of an arm's configurations for a pose, often one far from the
+    // current joints (an elbow or wrist flipped): of several answers, keep the nearest, its
+    // unlimited joints turned to the value nearest their current one. A pose the solver misses
+    // within its timeout is not asked again.
     const std::vector<std::string> & names = group_.getJointNames();
-    JointValues joints;
-    const auto & state = response->solution.joint_state;
-    for (std::size_t i = 0; i < state.name.size() && i < state.position.size(); ++i)
+    std::optional<JointValues> best;
+    double best_cost = std::numeric_limits<double>::infinity();
+    std::string error = "compute_ik did not answer";
+    for (int sample = 0; sample < kIkSamples; ++sample)
     {
-        if (std::ranges::find(names, state.name[i]) != names.end())
+        auto future = ik_client_->async_send_request(request);
+        if (future.wait_for(settings_.ik_timeout + settings_.service_wait)
+            != std::future_status::ready)
         {
-            joints[state.name[i]] = state.position[i];
+            ik_client_->remove_pending_request(future);
+            break;
+        }
+        const auto response = future.get();
+        if (response->error_code.val != moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
+        {
+            error = std::format(
+                "no IK solution ({})", moveit::core::errorCodeToString(response->error_code));
+            break;
+        }
+        JointValues joints;
+        double cost = 0.0;
+        const auto & state = response->solution.joint_state;
+        for (std::size_t i = 0; i < state.name.size() && i < state.position.size(); ++i)
+        {
+            if (std::ranges::find(names, state.name[i]) == names.end())
+            {
+                continue;
+            }
+            const double now = current->getVariablePosition(state.name[i]);
+            double value = state.position[i];
+            const auto * model = current->getRobotModel()->getJointModel(state.name[i]);
+            if (model != nullptr && !model->getVariableBounds()[0].position_bounded_)
+            {
+                value = now + std::remainder(value - now, 2.0 * std::numbers::pi);
+            }
+            joints[state.name[i]] = value;
+            cost += (value - now) * (value - now);
+        }
+        if (cost < best_cost)
+        {
+            best_cost = cost;
+            best = std::move(joints);
         }
     }
-    return joints;
+    if (!best)
+    {
+        return std::unexpected(error);
+    }
+    return *best;
 }
 
 std::expected<double, std::string> ArmMotion::gripper(double joint, double effort)
