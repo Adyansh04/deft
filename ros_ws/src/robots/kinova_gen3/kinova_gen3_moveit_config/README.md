@@ -1,6 +1,6 @@
 # kinova_gen3_moveit_config
 
-MoveIt 2 for the Kinova Gen3 7-DoF with a Robotiq 2F-85: the semantic description, pick_ik, OMPL
+MoveIt 2 for the Kinova Gen3 7-DoF with a Robotiq 2F-85: the semantic description, TRAC-IK, OMPL
 and Pilz, MoveIt Servo, and RViz. `kinova_gen3_bringup` starts it with `moveit:=true`.
 
 ```bash

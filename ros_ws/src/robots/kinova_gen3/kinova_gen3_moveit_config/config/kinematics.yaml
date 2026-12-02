@@ -1,16 +1,11 @@
-# Inverse kinematics: pick_ik over the 7 joints with their limits, returning the solution nearest
-# the current pose. Tolerances tight enough for Pilz, which solves IK along a straight line and
+# Inverse kinematics: TRAC-IK over the 7 joints with their limits. Its Distance mode searches for
+# the whole timeout and returns the solution nearest the seed (the current joints), so a short move
+# of the tool stays a short move of the arm, and Pilz's straight lines, which solve IK point by point
+# from the last point, stay on one branch. The tolerance is tight enough for Pilz, which
 # differentiates the solutions: millimetre noise there reads as acceleration.
 arm:
-  kinematics_solver: pick_ik/PickIkPlugin
+  kinematics_solver: trac_ik_kinematics_plugin/TRAC_IKKinematicsPlugin
   kinematics_solver_timeout: 0.05
-  mode: global
-  stop_optimization_on_valid_solution: true
-  # In m and rad.
-  position_threshold: 0.00001
-  orientation_threshold: 0.0001
-  cost_threshold: 0.0000001
-  position_scale: 1.0
-  rotation_scale: 0.5
-  minimal_displacement_weight: 0.0
-  gd_step_size: 0.0001
+  solve_type: Distance
+  # Pose tolerance, m and rad.
+  epsilon: 0.00001

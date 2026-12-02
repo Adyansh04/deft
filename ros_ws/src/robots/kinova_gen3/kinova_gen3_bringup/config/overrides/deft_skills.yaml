@@ -7,6 +7,9 @@
       # 8.6 rad/s^2).
       velocity_scale: 0.3
       acceleration_scale: 0.3
+      # Each IK answer, seconds: TRAC-IK's Distance mode (the MoveIt config's kinematics.yaml)
+      # searches for the whole timeout for the solution nearest the current joints.
+      ik_timeout_s: 0.05
 
     # Guarded moves go through bringup's guarded_motion_controller, whose lines are in base_link.
     guarded:
