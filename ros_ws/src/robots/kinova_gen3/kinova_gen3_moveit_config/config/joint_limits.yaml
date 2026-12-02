@@ -12,5 +12,9 @@ joint_limits:
   joint_5: {has_velocity_limits: true, max_velocity: 1.2218, has_acceleration_limits: true, max_acceleration: 8.6}
   joint_6: {has_velocity_limits: true, max_velocity: 1.2218, has_acceleration_limits: true, max_acceleration: 8.6}
   joint_7: {has_velocity_limits: true, max_velocity: 1.2218, has_acceleration_limits: true, max_acceleration: 8.6}
-  # The 2F-85's knuckle, rad and rad/s: 0.8 rad of travel closes the 85 mm stroke.
-  robotiq_85_left_knuckle_joint: {has_velocity_limits: true, max_velocity: 0.5, has_acceleration_limits: true, max_acceleration: 1.0}
+  # The 2F-85's knuckle, rad and rad/s: 0.8 rad of travel closes the 85 mm stroke. Open or closed
+  # it reads a hair past its URDF limits, which MoveIt refuses as a start state (it allows no
+  # margin): 10 mrad of slack on both, and on its mirror. ros2_control still clamps commands.
+  robotiq_85_left_knuckle_joint: {has_velocity_limits: true, max_velocity: 0.5, has_acceleration_limits: true, max_acceleration: 1.0,
+                                  has_position_limits: true, min_position: -0.01, max_position: 0.81}
+  robotiq_85_right_knuckle_joint: {has_position_limits: true, min_position: -0.81, max_position: 0.01}

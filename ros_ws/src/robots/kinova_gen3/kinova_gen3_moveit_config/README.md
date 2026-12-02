@@ -16,7 +16,8 @@ ros2 launch kinova_gen3_bringup bringup.launch.py hardware:=mock motion:=true mo
 
 `ready` holds the `tcp` 0.45 m ahead of the base and 0.30 m above it, pointing down and closing
 across the table; the wrist camera then looks straight down from 0.43 m. `view_left` and
-`view_right` turn it 0.3 rad about `joint_1`.
+`view_right` turn it 0.3 rad about `joint_1`. Every state keeps the joints that turn without limit
+away from +-pi, where MoveIt's bounds for them end (Kinova's Retract is mirrored to `joint_3` at 0).
 
 ## Limits
 
