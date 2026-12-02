@@ -17,7 +17,7 @@ From the motors up:
 
 | Layer | Packages | What it does |
 |---|---|---|
-| CAN | `piper_driver` | The Piper's protocol V2 over SocketCAN, without ROS |
+| CAN | the robot's driver (the Piper's `piper_driver`) | The arm's own protocol, without ROS |
 | Control | `piper_hardware`, `deft_controllers`, `piper_bringup` | `ros2_control`: the hardware system, a joint trajectory controller, a gripper controller and a trained reach policy (ONNX) at 200 Hz |
 | Description | `piper_description`, `piper_moveit_config` | The URDF with the wrist camera, MoveIt's groups, pick_ik, OMPL, Pilz, Servo |
 | Robot profile | `deft_robot` | The robot as nodes see it: arms, grippers (opening against the joint) and cameras read from the robot's `robot.yaml`, parameters without defaults in code |
@@ -40,7 +40,7 @@ nothing else changes:
 |---|---|---|
 | `mock` | `mock_components/GenericSystem` | Wall |
 | `isaac` | ros-controls' `JointStateTopicSystem` on `/isaac_joint_commands` and `/isaac_joint_states` | Isaac Sim's `/clock` |
-| `can` | `piper_hardware/PiperSystem` over `can_follower` | Wall |
+| real | the robot's hardware system (the Piper's `piper_hardware/PiperSystem`) | Wall |
 
 Isaac Sim (`sim/`, Python, in its own image) closes the loop in its physics callback at 200 Hz: it
 takes the controllers' position targets, steps PhysX and publishes the joint states and `/clock`.

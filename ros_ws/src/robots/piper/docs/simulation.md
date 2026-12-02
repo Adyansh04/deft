@@ -15,7 +15,7 @@ docker compose --profile sim build sim
 ## Run
 
 ```bash
-./scripts/run/sim.sh moveit
+./ros_ws/src/robots/piper/scripts/run/sim.sh moveit
 ```
 
 | Variant | Starts |

@@ -5,8 +5,8 @@ Two ways to work without the arm and without the simulator.
 ## The mock arm
 
 ```bash
-./scripts/run/mock.sh moveit
-./scripts/run/mock.sh jog
+./ros_ws/src/robots/piper/scripts/run/mock.sh moveit
+./ros_ws/src/robots/piper/scripts/run/mock.sh jog
 ```
 
 `ros2_control`'s mock hardware follows every command at once, so MoveIt plans and executes in RViz,
@@ -17,7 +17,7 @@ GPU; it is the quickest check of a change to the description, the controllers or
 
 ```bash
 sudo ./scripts/setup-host.sh dds
-./scripts/run/camera.sh view
+./ros_ws/src/robots/piper/scripts/run/camera.sh view
 ```
 
 The Percipio GM461-E1 on the wired NIC at `192.168.10.200` by default (`device_ip:=` changes it),

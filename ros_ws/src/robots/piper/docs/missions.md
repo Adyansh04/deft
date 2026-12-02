@@ -6,8 +6,8 @@ in Isaac Sim or on the real arm.
 ## Start the stack
 
 ```bash
-./scripts/run/sim.sh mission
-./scripts/run/real.sh mission enable:=true
+./ros_ws/src/robots/piper/scripts/run/sim.sh mission
+./ros_ws/src/robots/piper/scripts/run/real.sh mission enable:=true
 ```
 
 Both open the stack with MoveIt, SAM 3.1 (`segment_objects`), GraspGenX (`compute_grasps`), the

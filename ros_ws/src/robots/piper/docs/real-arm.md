@@ -28,7 +28,7 @@ sudo ./scripts/setup-host.sh dds
 ## Read-only first
 
 ```bash
-./scripts/run/real.sh arm
+./ros_ws/src/robots/piper/scripts/run/real.sh arm
 ```
 
 The bringup starts read-only: joint states, the controllers and RViz, nothing sent to the arm.
@@ -38,9 +38,9 @@ stands.
 ## Moving it
 
 ```bash
-./scripts/run/real.sh arm enable:=true
-./scripts/run/real.sh camera enable:=true
-./scripts/run/real.sh mission enable:=true
+./ros_ws/src/robots/piper/scripts/run/real.sh arm enable:=true
+./ros_ws/src/robots/piper/scripts/run/real.sh camera enable:=true
+./ros_ws/src/robots/piper/scripts/run/real.sh mission enable:=true
 ```
 
 `enable:=true` turns the motors on holding the measured pose. `camera` adds the wrist camera;
@@ -53,7 +53,7 @@ that sends a `PickAndPlace` run only when Enter is pressed. Other bringup argume
 Move the arm to `rest` (MoveIt's RViz panel, or the `ArmToPose` tree with `pose=rest`), then:
 
 ```bash
-./scripts/run/real.sh stop
+./ros_ws/src/robots/piper/scripts/run/real.sh stop
 ```
 
 `ros2 run piper_driver piper_disable can_follower --yes` turns the motors off: a raised arm falls,
