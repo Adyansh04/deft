@@ -5,6 +5,9 @@ Without the arm, planning and jogging in RViz:
         rviz:=true
 Against Isaac Sim (sim/sim.py with this package's config/sim.yaml), on its clock:
     ros2 launch kinova_gen3_bringup bringup.launch.py hardware:=isaac motion:=true moveit:=true
+With a task's parts in MoveIt's scene (the simulator started with TASK=peg_in_hole):
+    ros2 launch kinova_gen3_bringup bringup.launch.py hardware:=isaac motion:=true moveit:=true \
+        task_file:=/deft/tasks/peg_in_hole/task.yaml
 """
 
 from launch import LaunchDescription
@@ -12,9 +15,11 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
+    AndSubstitution,
     Command,
     EqualsSubstitution,
     LaunchConfiguration,
+    NotEqualsSubstitution,
     PathJoinSubstitution,
 )
 from launch_ros.actions import Node
@@ -112,6 +117,13 @@ def generate_launch_description():
                 choices=['true', 'false'],
                 description='moveit:=true only. true: open RViz with the MoveIt panel.',
             ),
+            DeclareLaunchArgument(
+                'task_file',
+                default_value='',
+                description="A task's task.yaml (tasks/<task>/task.yaml): deft_skills' task_scene "
+                "puts its parts in MoveIt's planning scene at the poses on /sim/objects (needs "
+                'moveit:=true). Empty: no task scene.',
+            ),
             Node(
                 package='robot_state_publisher',
                 executable='robot_state_publisher',
@@ -146,6 +158,24 @@ def generate_launch_description():
                     'use_sim_time': use_sim_time,
                 }.items(),
                 condition=IfCondition(LaunchConfiguration('moveit')),
+            ),
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    PathJoinSubstitution(
+                        [FindPackageShare('deft_skills'), 'launch', 'task_scene.launch.py']
+                    )
+                ),
+                launch_arguments={
+                    'robot': 'kinova_gen3',
+                    'task_file': LaunchConfiguration('task_file'),
+                    'use_sim_time': use_sim_time,
+                }.items(),
+                condition=IfCondition(
+                    AndSubstitution(
+                        LaunchConfiguration('moveit'),
+                        NotEqualsSubstitution(LaunchConfiguration('task_file'), ''),
+                    )
+                ),
             ),
         ]
     )

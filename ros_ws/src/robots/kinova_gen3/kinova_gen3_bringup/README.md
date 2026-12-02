@@ -44,6 +44,7 @@ ros2 launch deft_skills skills.launch.py robot:=kinova_gen3 use_sim_time:=true
 | `moveit` | `false` | `true` also starts `move_group` |
 | `servo` | `false` | With `moveit:=true`, also starts MoveIt Servo |
 | `rviz` | `false` | With `moveit:=true`, opens RViz with the MoveIt panel |
+| `task_file` | empty | A task's `task.yaml`: `deft_skills`' `task_scene` keeps its parts in MoveIt's scene at the simulator's poses (with `moveit:=true`) |
 | `robot_ip` | `192.168.1.10` | `hardware:=real`: the arm's address |
 | `gripper_link` | `arm` | `hardware:=real`: `arm` drives the 2F-85 through the wrist's interface module, `usb` over its own RS-485 link |
 
