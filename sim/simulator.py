@@ -204,9 +204,12 @@ class Arm:
             if not self.shadow:
                 # The real fingers are one mechanism, the simulated ones two drives: both are
                 # steered back onto the mimic relation, so a held part stays centred between them.
+                # Only a second finger (a follower with stops of its own) steers the leader: a
+                # linkage's passive joints (no stops) just follow, or their lag skews the fingers.
                 deviation = q_now[follower] - (multiplier * q_now[leader] + offset)
-                targets[0, follower] -= deviation / 2.0
-                targets[0, leader] += deviation / (2.0 * multiplier)
+                if np.isfinite(self.lower[follower]):
+                    targets[0, follower] -= deviation / 2.0
+                    targets[0, leader] += deviation / (2.0 * multiplier)
         if self.shadow and command:
             # The twin shows where the other arm is: set there at rest, the drives holding it.
             self.view.set_dof_positions(self.to_view(targets), self.articulations)
