@@ -81,7 +81,20 @@ std::expected<void, std::string> ArmMotion::planAndRun(const char * what)
     }
     group_.setStartStateToCurrentState();
     moveit::planning_interface::MoveGroupInterface::Plan plan;
-    const moveit::core::MoveItErrorCode planned = group_.plan(plan);
+    // A sampling IK solver (a 7-joint arm's) can land a straight line's waypoint on another
+    // branch, which Pilz refuses as a joint jump; a fresh plan usually stays on one.
+    moveit::core::MoveItErrorCode planned = group_.plan(plan);
+    for (int retry = 1;
+         retry < settings_.attempts && planned != moveit::core::MoveItErrorCode::SUCCESS;
+         ++retry)
+    {
+        RCLCPP_WARN(
+            node_->get_logger(),
+            "%s: planning failed (%s), planning again",
+            what,
+            moveit::core::errorCodeToString(planned).c_str());
+        planned = group_.plan(plan);
+    }
     if (planned != moveit::core::MoveItErrorCode::SUCCESS)
     {
         return std::unexpected(
