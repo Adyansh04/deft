@@ -56,6 +56,8 @@ def generate_launch_description():
                 LaunchConfiguration('enable'),
                 ' speed_percent:=',
                 LaunchConfiguration('speed_percent'),
+                ' gripper_effort_nm:=',
+                LaunchConfiguration('gripper_effort_nm'),
                 ' motion_mode:=',
                 LaunchConfiguration('motion_mode'),
             ]
@@ -106,6 +108,13 @@ def generate_launch_description():
                 'speed_percent',
                 default_value='10',
                 description='Firmware speed scaling for MOVE J, 1-100 percent of 3 rad/s.',
+            ),
+            DeclareLaunchArgument(
+                'gripper_effort_nm',
+                default_value='0.5',
+                description='hardware:=can only. The gripper motor torque limit, 0-5 N m: how '
+                'hard a closed gripper squeezes a part. piper_hardware refuses to start outside '
+                'that range.',
             ),
             DeclareLaunchArgument(
                 'motion_mode',
