@@ -18,7 +18,8 @@ settings, sim config, Isaac Lab tasks, scripts and guides.
 | [`robot/piper`](https://github.com/Adyansh04/deft/tree/robot/piper) | AgileX Piper with a Percipio GM461-E1 wrist camera |
 | [`robot/kinova-gen3`](https://github.com/Adyansh04/deft/tree/robot/kinova-gen3) | Kinova Gen3 7-DoF with a Robotiq 2F-85 and Kinova's vision module |
 
-Check out a robot's branch to work with that robot; its README there has the quick start.
+Check out a robot's branch to work with that robot; `ros_ws/src/robots/<robot>/README.md` there
+has its quick start.
 
 ## How changes move
 
@@ -49,7 +50,19 @@ In the dev container (`./scripts/manage.sh start`):
 ./scripts/manage.sh test
 ```
 
+## Credits
+
+- [Isaac Sim](https://docs.isaacsim.omniverse.nvidia.com/) and
+  [Isaac Lab](https://github.com/isaac-sim/IsaacLab) by NVIDIA: the simulator and its training
+  framework (`docker/sim`).
+- [SAM 3.1](https://github.com/facebookresearch/sam3) by Meta (SAM License) and
+  [GraspGenX](https://github.com/NVlabs/GraspGenX) by NVIDIA (Apache 2.0): segmentation and grasp
+  generation in `deft_perception`.
+- [LeRobot](https://github.com/huggingface/lerobot) by Hugging Face (Apache 2.0): datasets and
+  policies, through `deft_lerobot`.
+
+Each robot's README credits its own models and code.
+
 ## Licence
 
-BSD-3-Clause ([LICENSE](LICENSE)). Third-party code, models and assets are credited in each
-robot's README and package.
+BSD-3-Clause ([LICENSE](LICENSE)).

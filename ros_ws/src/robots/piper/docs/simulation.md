@@ -43,7 +43,7 @@ Environment variables before the command:
   solver steps per physics step) instead of PhysX. The contact tasks need it: their threads and the
   USB-C fit collide through each mesh's signed distance field.
 - `TASK=assembly` (or another folder under `tasks/`): that task's parts on the table at their start
-  poses instead of the cubes ([tasks/README.md](../../tasks/README.md)). With MoveIt, the run
+  poses instead of the cubes ([tasks/README.md](../../../../../tasks/README.md)). With MoveIt, the run
   script also starts `deft_skills`' `task_scene`, which puts the parts in MoveIt's planning scene.
   `TASK_SEED=<n>` places the task's whole scene at random within `world.task_jitter` of there (the
   fixture where it might stand on the real table). `sim/reset_task` (`std_srvs/Trigger`) puts the

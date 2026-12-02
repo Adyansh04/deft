@@ -55,7 +55,7 @@ in `data/sim/tasks/`): each part with its collision for PhysX and Newton, its ma
 its meshes and its materials, and the cable as a chain of capsules jointed with springs of the
 cable's stiffness (PhysX). Under Newton a convex hull does not collide with a static SDF mesh, so
 parts that touch the fixture use `sdf`. `TASK=<name>` puts a task's parts in the simulator
-([simulation guide](../docs/guides/simulation.md)).
+(a robot branch's simulation guide, such as `ros_ws/src/robots/piper/docs/simulation.md`).
 
 ## Preview images
 
