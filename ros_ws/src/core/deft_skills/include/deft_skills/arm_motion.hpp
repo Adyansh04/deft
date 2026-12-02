@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <expected>
 #include <map>
 #include <memory>
@@ -11,6 +12,8 @@
 
 #include <Eigen/Geometry>
 #include <control_msgs/action/parallel_gripper_command.hpp>
+#include <controller_manager_msgs/srv/switch_controller.hpp>
+#include <deft_msgs/action/guarded_move.hpp>
 #include <moveit/move_group_interface/move_group_interface.hpp>
 #include <moveit_msgs/srv/get_position_ik.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -59,14 +62,37 @@ struct MotionSettings
     std::chrono::milliseconds gripper_timeout{15000};
     std::chrono::milliseconds ik_timeout{1000};
     std::chrono::milliseconds service_wait{3000};
+
+    /**
+     * @brief Guarded moves: the guarded motion controller (deft_controllers) and the frame its
+     * lines are in, the trajectory controller MoveIt moves the arm with, and the controller
+     * manager that switches between them. No guarded controller: the robot has none.
+     */
+    std::string guarded_controller;
+    std::string guarded_base_frame;
+    std::string trajectory_controller;
+    std::string controller_manager{"/controller_manager"};
+};
+
+/** @brief How a guarded move ended. */
+struct GuardedMove
+{
+    /// Whether the force stopped it, rather than its distance.
+    bool stopped{false};
+    /// How far the TCP moved along the direction until it came to rest, metres.
+    double travelled_m{0.0};
+    /// The force the TCP exerted when it stopped, in the planning frame, N.
+    Eigen::Vector3d force_n{Eigen::Vector3d::Zero()};
 };
 
 /**
  * @class ArmMotion
  * @brief Moves the arm through MoveIt and the gripper through its controller.
  * @details Joint goals are planned with Pilz PTP and, when that fails, OMPL; straight moves of the
- * TCP with Pilz LIN. IK goes through move_group's collision-aware `compute_ik`. Every call blocks
- * until done and must come from a thread that no executor of the node runs on.
+ * TCP with Pilz LIN. IK goes through move_group's collision-aware `compute_ik`. Guarded moves go
+ * through the guarded motion controller, which takes the arm over from the trajectory controller
+ * while they run and hands it back before the next MoveIt move. Every call blocks until done and
+ * must come from a thread that no executor of the node runs on.
  *
  * @note One thread moves at a time; stop() may come from any thread.
  */
@@ -102,6 +128,31 @@ public:
      */
     [[nodiscard]] std::expected<void, std::string> linear(
         const Eigen::Isometry3d & tcp, double velocity_scale = 0.0);
+
+    /**
+     * @brief Moves the TCP straight along a direction until it presses along its motion with more
+     * than a force, or covers the distance; it then holds there.
+     * @details The guarded motion controller runs the move and stops it on the control cycle the
+     * force passes the threshold. It stays in charge of the arm until the next MoveIt move, so a
+     * later guarded move can keep this one's tare: its threshold then bounds the whole force,
+     * not the force added since it started.
+     *
+     * @param[in] direction In the planning frame; any length.
+     * @param[in] distance_m The longest travel, metres.
+     * @param[in] speed_m_s Speed, m/s; 0 uses the controller's default.
+     * @param[in] force_n The force along the motion that stops it, N.
+     * @param[in] keep_tare Keep the previous guarded move's force bias instead of taking one at
+     * rest first; refused unless the guarded controller ran that move and stayed in charge.
+     *
+     * @return How it ended, or why it failed (no guarded controller, a refused switch or goal, a
+     * fault, a stop).
+     */
+    [[nodiscard]] std::expected<GuardedMove, std::string> guarded(
+        const Eigen::Vector3d & direction,
+        double distance_m,
+        double speed_m_s,
+        double force_n,
+        bool keep_tare = false);
 
     /**
      * @brief Joint positions that put the TCP at a pose without collisions.
@@ -158,13 +209,25 @@ public:
     void clearStop();
 
 private:
+    enum class Controller : std::uint8_t
+    {
+        kTrajectory,
+        kGuarded,
+    };
+
     [[nodiscard]] std::expected<void, std::string> planAndRun(const char * what);
+    // Hands the arm to a controller unless it already has it.
+    [[nodiscard]] std::expected<void, std::string> useController(Controller wanted);
 
     rclcpp::Node::SharedPtr node_;
     MotionSettings settings_;
     moveit::planning_interface::MoveGroupInterface group_;
     rclcpp::Client<moveit_msgs::srv::GetPositionIK>::SharedPtr ik_client_;
     rclcpp_action::Client<control_msgs::action::ParallelGripperCommand>::SharedPtr gripper_client_;
+    rclcpp::Client<controller_manager_msgs::srv::SwitchController>::SharedPtr switch_client_;
+    rclcpp_action::Client<deft_msgs::action::GuardedMove>::SharedPtr guarded_client_;
+    // The bringup starts the trajectory controller; only this object switches it.
+    Controller active_{Controller::kTrajectory};
     std::atomic<bool> stopped_{false};
 };
 

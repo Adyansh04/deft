@@ -68,6 +68,15 @@ struct StageSettings
     double turn_velocity_scale{0.6};
 
     /**
+     * @brief Guarded moves: whether the robot has them. A guided insert's moves onto the mate
+     * then stop once the part presses along them with more than `insert_force_n` (N), at
+     * `insert_speed_m_s` (m/s); without them it pushes by position.
+     */
+    bool guarded{false};
+    double insert_force_n{10.0};
+    double insert_speed_m_s{0.01};
+
+    /**
      * @brief The largest turn of one straight move of a twist, radians.
      */
     double max_turn_step_rad{1.5708};
@@ -283,6 +292,14 @@ private:
         double left_m,
         const Eigen::Vector3d & off,
         const Eigen::Isometry3d & held) const;
+    // Pushes the held part `distance_m` further onto its mate along the axis by a guarded move,
+    // stopping on force; `keep_tare` keeps the descent's first tare, taken out of contact.
+    [[nodiscard]] Status pushGuided(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & goal,
+        double distance_m,
+        bool keep_tare) const;
     [[nodiscard]] Status guided(
         ArmMotion & motion,
         const Stage & stage,

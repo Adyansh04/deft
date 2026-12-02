@@ -655,6 +655,9 @@ StageRunner::Status StageRunner::guided(
     double before_m = std::numeric_limits<double>::infinity();
     int tries = 0;
     Eigen::Vector3d off = Eigen::Vector3d::Zero();
+    // A descent's first guarded push tares out of contact; the next ones keep that tare, so the
+    // threshold bounds the whole force on the part.
+    bool tared = false;
     const int per_try = static_cast<int>(std::ceil(guide.from_m / guide.step_m)) + 2;
     const int moves = ((guide.tries + 1) * per_try) + 2;
     for (int move = 0; move < moves; ++move)
@@ -678,12 +681,16 @@ StageRunner::Status StageRunner::guided(
             const double to_m = std::max(0.0, left_m - guide.step_m) - guide.push_m;
             // A move that cannot be planned counts as one that gained nothing: the next look
             // backs out and tries again.
-            if (auto moved = moveGuided(
-                    motion, stage, goal, *in_goal, to_m, off + aim->correction, aim->held);
-                !moved)
+            const auto moved =
+                settings_.guarded
+                    ? pushGuided(motion, stage, goal, left_m - to_m, tared)
+                    : moveGuided(
+                          motion, stage, goal, *in_goal, to_m, off + aim->correction, aim->held);
+            if (!moved)
             {
                 RCLCPP_WARN(logger_, "A guided move failed: %s", moved.error().c_str());
             }
+            tared = settings_.guarded && moved.has_value();
             before_m = left_m;
             continue;
         }
@@ -706,6 +713,8 @@ StageRunner::Status StageRunner::guided(
             return std::unexpected(aim.error());
         }
         before_m = std::numeric_limits<double>::infinity();
+        // The moves out went through MoveIt: the next push takes a new tare.
+        tared = false;
     }
     return std::unexpected(std::format("{} did not reach its goal in {} moves", stage.part, moves));
 }
@@ -766,6 +775,32 @@ StageRunner::Status StageRunner::moveGuided(
     Eigen::Isometry3d target = goal;
     target.translate((left_m * stage.approach_axis) + off);
     return motion.linear(target * goalTurn(stage, in_goal) * held, settings_.insert_velocity_scale);
+}
+
+StageRunner::Status StageRunner::pushGuided(
+    ArmMotion & motion,
+    const Stage & stage,
+    const Eigen::Isometry3d & goal,
+    double distance_m,
+    bool keep_tare) const
+{
+    // Deeper is against the approach axis, which is in the goal's frame.
+    const Eigen::Vector3d inward = -(goal.linear() * stage.approach_axis);
+    const auto pushed = motion.guarded(
+        inward, distance_m, settings_.insert_speed_m_s, settings_.insert_force_n, keep_tare);
+    if (!pushed)
+    {
+        return std::unexpected(pushed.error());
+    }
+    RCLCPP_INFO(
+        logger_,
+        "Guarded push of the %s: %.2f mm of %.2f, %s at %.1f N",
+        stage.part.c_str(),
+        1000.0 * pushed->travelled_m,
+        1000.0 * distance_m,
+        pushed->stopped ? "stopped" : "ended",
+        pushed->force_n.dot(inward));
+    return {};
 }
 
 std::expected<Eigen::Isometry3d, std::string> StageRunner::seen(

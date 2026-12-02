@@ -37,6 +37,10 @@ constexpr double kServerWaitS = 30.0;
 // jammed arm (a part stuck on its mate) must fail its move rather than wait for ever.
 constexpr double kMoveTimeScale = 2.0;
 constexpr double kMoveMarginS = 10.0;
+// How often a waiting guarded move looks for a stop, and how long a cancelled one may take to
+// come to rest.
+constexpr auto kGuardedPoll = std::chrono::milliseconds(50);
+constexpr auto kGuardedCancelWait = std::chrono::seconds(5);
 
 }  // namespace
 
@@ -56,6 +60,13 @@ ArmMotion::ArmMotion(const rclcpp::Node::SharedPtr & node, MotionSettings settin
     ik_client_ = node_->create_client<moveit_msgs::srv::GetPositionIK>("/compute_ik");
     gripper_client_ = rclcpp_action::create_client<control_msgs::action::ParallelGripperCommand>(
         node_, settings_.gripper_action);
+    if (!settings_.guarded_controller.empty())
+    {
+        switch_client_ = node_->create_client<controller_manager_msgs::srv::SwitchController>(
+            settings_.controller_manager + "/switch_controller");
+        guarded_client_ = rclcpp_action::create_client<deft_msgs::action::GuardedMove>(
+            node_, "/" + settings_.guarded_controller + "/guarded_move");
+    }
 }
 
 std::expected<void, std::string> ArmMotion::planAndRun(const char * what)
@@ -63,6 +74,10 @@ std::expected<void, std::string> ArmMotion::planAndRun(const char * what)
     if (stopped_.exchange(false))
     {
         return std::unexpected(std::format("{}: stopped", what));
+    }
+    if (auto taken = useController(Controller::kTrajectory); !taken)
+    {
+        return std::unexpected(std::format("{}: {}", what, taken.error()));
     }
     group_.setStartStateToCurrentState();
     moveit::planning_interface::MoveGroupInterface::Plan plan;
@@ -271,6 +286,143 @@ void ArmMotion::stop()
 {
     stopped_.store(true);
     group_.stop();
+}
+
+std::expected<void, std::string> ArmMotion::useController(Controller wanted)
+{
+    if (wanted == active_ || !switch_client_)
+    {
+        return {};
+    }
+    using Switch = controller_manager_msgs::srv::SwitchController;
+    if (!switch_client_->wait_for_service(settings_.service_wait))
+    {
+        return std::unexpected(
+            std::format("{}/switch_controller is not offered", settings_.controller_manager));
+    }
+    const bool guarded = wanted == Controller::kGuarded;
+    const std::string & incoming =
+        guarded ? settings_.guarded_controller : settings_.trajectory_controller;
+    const std::string & outgoing =
+        guarded ? settings_.trajectory_controller : settings_.guarded_controller;
+    auto request = std::make_shared<Switch::Request>();
+    request->activate_controllers = {incoming};
+    request->deactivate_controllers = {outgoing};
+    request->strictness = Switch::Request::STRICT;
+    request->activate_asap = true;
+    request->timeout = rclcpp::Duration(settings_.service_wait);
+    auto response = switch_client_->async_send_request(request);
+    if (response.wait_for(2 * settings_.service_wait) != std::future_status::ready
+        || !response.get()->ok)
+    {
+        return std::unexpected(
+            std::format("the controller manager did not hand the arm to {}", incoming));
+    }
+    active_ = wanted;
+    return {};
+}
+
+std::expected<GuardedMove, std::string> ArmMotion::guarded(
+    const Eigen::Vector3d & direction,
+    double distance_m,
+    double speed_m_s,
+    double force_n,
+    bool keep_tare)
+{
+    using Action = deft_msgs::action::GuardedMove;
+    using Condition = deft_msgs::msg::GuardCondition;
+    if (stopped_.exchange(false))
+    {
+        return std::unexpected("guarded move: stopped");
+    }
+    if (!guarded_client_)
+    {
+        return std::unexpected("guarded move: the robot has no guarded motion controller");
+    }
+    if (keep_tare && active_ != Controller::kGuarded)
+    {
+        return std::unexpected("guarded move: no earlier tare to keep");
+    }
+    const auto state = group_.getCurrentState(1.0);
+    if (!state)
+    {
+        return std::unexpected("guarded move: no current robot state");
+    }
+    // The controller's lines are in its base frame: turn the direction into it.
+    const Eigen::Matrix3d planning_from_base =
+        (state->getFrameTransform(settings_.planning_frame).inverse()
+         * state->getFrameTransform(settings_.guarded_base_frame))
+            .linear();
+    const Eigen::Vector3d along = planning_from_base.transpose() * direction;
+    if (auto taken = useController(Controller::kGuarded); !taken)
+    {
+        return std::unexpected("guarded move: " + taken.error());
+    }
+    if (!guarded_client_->wait_for_action_server(settings_.service_wait))
+    {
+        return std::unexpected("guarded move: the guarded motion controller is not offered");
+    }
+
+    Action::Goal goal;
+    goal.direction.x = along.x();
+    goal.direction.y = along.y();
+    goal.direction.z = along.z();
+    goal.distance_m = distance_m;
+    goal.speed_m_s = speed_m_s;
+    Condition pressing;
+    pressing.signal = Condition::FORCE_AGAINST_MOTION;
+    pressing.comparison = Condition::ABOVE;
+    pressing.threshold = force_n;
+    goal.stop_when = {pressing};
+    goal.keep_tare = keep_tare;
+    auto accepted = guarded_client_->async_send_goal(goal);
+    if (accepted.wait_for(settings_.service_wait) != std::future_status::ready || !accepted.get())
+    {
+        return std::unexpected("guarded move: the controller refused the goal");
+    }
+    const auto handle = accepted.get();
+    auto result = guarded_client_->async_get_result(handle);
+    // At 5 mm/s, slower than any controller's default, a move covers its distance well inside
+    // this; a jammed one is cancelled.
+    const double expected_s = distance_m / (speed_m_s > 0.0 ? speed_m_s : 0.005);
+    const auto deadline =
+        std::chrono::steady_clock::now()
+        + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(kMoveTimeScale * expected_s + kMoveMarginS));
+    bool cancelled = false;
+    while (result.wait_for(kGuardedPoll) != std::future_status::ready)
+    {
+        if (stopped_.load() || std::chrono::steady_clock::now() > deadline)
+        {
+            (void)guarded_client_->async_cancel_goal(handle);
+            cancelled = true;
+            if (result.wait_for(kGuardedCancelWait) != std::future_status::ready)
+            {
+                return std::unexpected("guarded move: the arm did not come to rest after a cancel");
+            }
+            break;
+        }
+    }
+    const auto & wrapped = result.get();
+    if (wrapped.code != rclcpp_action::ResultCode::SUCCEEDED)
+    {
+        stopped_.store(false);
+        std::string why = "aborted";
+        if (cancelled)
+        {
+            why = "stopped";
+        }
+        else if (wrapped.result && !wrapped.result->message.empty())
+        {
+            why = wrapped.result->message;
+        }
+        return std::unexpected("guarded move: " + why);
+    }
+    const auto & force = wrapped.result->wrench.force;
+    return GuardedMove{
+        .stopped = wrapped.result->outcome == Action::Result::STOPPED,
+        .travelled_m = wrapped.result->travelled_m,
+        .force_n = planning_from_base * Eigen::Vector3d(force.x, force.y, force.z)};
 }
 
 void ArmMotion::clearStop()

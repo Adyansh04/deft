@@ -40,6 +40,7 @@ install(TARGETS deft_skills_core
 )
 
 find_package(control_msgs REQUIRED)
+find_package(controller_manager_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(moveit_msgs REQUIRED)
@@ -81,6 +82,7 @@ target_link_libraries(skills_component PRIVATE
   tf2_eigen::tf2_eigen
   tf2_ros::tf2_ros
   ${control_msgs_TARGETS}
+  ${controller_manager_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
   ${moveit_msgs_TARGETS}
   ${deft_msgs_TARGETS}

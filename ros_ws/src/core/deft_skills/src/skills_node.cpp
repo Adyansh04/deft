@@ -256,6 +256,11 @@ private:
         motion_settings_.gripper_action = gripper.action;
         motion_settings_.gripper_joint = gripper.joint;
         motion_settings_.gripper_timeout = msOf(param<double>("gripper.timeout_s"));
+        motion_settings_.guarded_controller = param<std::string>("guarded.controller");
+        motion_settings_.guarded_base_frame = param<std::string>("guarded.base_frame");
+        motion_settings_.trajectory_controller =
+            param<std::string>("guarded.trajectory_controller");
+        motion_settings_.controller_manager = param<std::string>("guarded.controller_manager");
         gripper_effort_ = param<double>("gripper.effort");
         held_min_width_m_ = param<double>("gripper.held_min_width_m");
         width_tolerance_m_ = param<double>("gripper.width_tolerance_m");
@@ -384,6 +389,9 @@ private:
         t.pregrasp_m = pregrasp_m_;
         t.lift_m = lift_m_;
         t.insert_velocity_scale = param<double>("task.insert_velocity_scale");
+        t.guarded = !motion_settings_.guarded_controller.empty();
+        t.insert_force_n = param<double>("task.insert_force_n");
+        t.insert_speed_m_s = param<double>("task.insert_speed_m_s");
         t.turn_velocity_scale = param<double>("task.turn_velocity_scale");
         t.max_turn_step_rad = degToRad(param<double>("task.max_turn_step_deg"));
         t.wrist_joint = arm.wrist_turn_joint;
