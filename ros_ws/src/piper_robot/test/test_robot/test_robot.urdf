@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<robot name="test_robot">
+  <link name="world"/>
+  <joint name="world_joint" type="fixed"><parent link="world"/><child link="base"/></joint>
+  <link name="base"/>
+  <link name="l1"/>
+  <link name="l2"/>
+  <link name="l3"/>
+  <link name="l4"/>
+  <link name="l5"/>
+  <link name="l6"/>
+  <link name="l7"/>
+  <joint name="a1" type="continuous"><parent link="base"/><child link="l1"/><origin xyz="0 0 0.1"/><axis xyz="0 0 1"/></joint>
+  <joint name="a2" type="revolute"><parent link="l1"/><child link="l2"/><origin xyz="0 0 0.1"/><axis xyz="0 0 1"/><limit lower="-2.0" upper="2.0" effort="10" velocity="1"/></joint>
+  <joint name="a3" type="revolute"><parent link="l2"/><child link="l3"/><origin xyz="0 0 0.1"/><axis xyz="0 0 1"/><limit lower="-2.0" upper="2.0" effort="10" velocity="1"/></joint>
+  <joint name="a4" type="revolute"><parent link="l3"/><child link="l4"/><origin xyz="0 0 0.1"/><axis xyz="0 0 1"/><limit lower="-2.0" upper="2.0" effort="10" velocity="1"/></joint>
+  <joint name="a5" type="revolute"><parent link="l4"/><child link="l5"/><origin xyz="0 0 0.1"/><axis xyz="0 0 1"/><limit lower="-2.0" upper="2.0" effort="10" velocity="1"/></joint>
+  <joint name="a6" type="revolute"><parent link="l5"/><child link="l6"/><origin xyz="0 0 0.1"/><axis xyz="0 0 1"/><limit lower="-2.0" upper="2.0" effort="10" velocity="1"/></joint>
+  <joint name="a7" type="continuous"><parent link="l6"/><child link="l7"/><origin xyz="0 0 0.1"/><axis xyz="0 0 1"/></joint>
+  <link name="palm"/>
+  <link name="finger_left"/>
+  <link name="finger_right"/>
+  <link name="tool"/>
+  <link name="wrist_optical"/>
+  <joint name="palm_joint" type="fixed"><parent link="l7"/><child link="palm"/></joint>
+  <joint name="finger" type="revolute"><parent link="palm"/><child link="finger_left"/><axis xyz="1 0 0"/><limit lower="0.0" upper="0.8" effort="5" velocity="1"/></joint>
+  <joint name="finger_mimic" type="revolute"><parent link="palm"/><child link="finger_right"/><axis xyz="1 0 0"/><limit lower="0.0" upper="0.8" effort="5" velocity="1"/><mimic joint="finger"/></joint>
+  <joint name="tool_joint" type="fixed"><parent link="palm"/><child link="tool"/><origin xyz="0 0 0.15"/></joint>
+  <joint name="camera_joint" type="fixed"><parent link="palm"/><child link="wrist_optical"/></joint>
+  <ros2_control name="test_robot" type="system">
+    <hardware><plugin>mock_components/GenericSystem</plugin></hardware>
+    <joint name="finger"><command_interface name="position"/><state_interface name="position"/></joint>
+  </ros2_control>
+</robot>

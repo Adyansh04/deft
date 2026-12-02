@@ -3,12 +3,14 @@
 
 #include <Eigen/Core>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "geometry_msgs/msg/wrench_stamped.hpp"
 #include "piper_estimation/wrench_estimator.hpp"
+#include "piper_robot/robot_profile.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
@@ -23,16 +25,15 @@ class StateEstimator : public rclcpp::Node
 public:
     explicit StateEstimator(const rclcpp::NodeOptions & options)
         : Node("state_estimator", options)
-        , base_link_(declare_parameter("base_link", std::string("base_link")))
-        , tip_link_(declare_parameter("tip_link", std::string("tcp")))
-        , joint_names_(declare_parameter(
-              "joint_names",
-              std::vector<std::string>{"joint1", "joint2", "joint3", "joint4", "joint5", "joint6"}))
-        , gripper_joint_(declare_parameter("gripper_joint", std::string("joint7")))
+        , robot_(piper_robot::readDrivenArm(*this))
+        , base_link_(robot_.arm.base_frame)
+        , tip_link_(robot_.arm.tcp_frame)
+        , joint_names_(robot_.arm.joints)
+        , gripper_joint_(robot_.gripper.joint)
         , grasp_(
-              declare_parameter("grasp_effort_threshold_nm", 0.3),
-              declare_parameter("grasp_min_opening_m", 0.004),
-              static_cast<int>(declare_parameter("grasp_samples", 20)))
+              piper_robot::required<double>(*this, "grasp_effort_threshold_nm"),
+              piper_robot::required<double>(*this, "grasp_min_opening_m"),
+              static_cast<int>(piper_robot::required<std::int64_t>(*this, "grasp_samples")))
         , wrench_pub_(create_publisher<geometry_msgs::msg::WrenchStamped>("~/tcp_wrench", 10))
         , grasped_pub_(
               create_publisher<std_msgs::msg::Bool>(
@@ -78,8 +79,8 @@ private:
         {
             if (msg.name[i] == gripper_joint_)
             {
-                // joint7 is one finger's travel; the opening is twice it.
-                const bool held = grasp_.update(msg.effort[i], 2.0 * msg.position[i]);
+                const bool held =
+                    grasp_.update(msg.effort[i], robot_.gripper.model.opening(msg.position[i]));
                 if (!grasped_ || *grasped_ != held)
                 {
                     grasped_ = held;
@@ -114,6 +115,8 @@ private:
         wrench_pub_->publish(out);
     }
 
+    // The arm and gripper from the robot's profile (robot.yaml), first: the members below use it.
+    piper_robot::DrivenArm robot_;
     std::string base_link_;
     std::string tip_link_;
     std::vector<std::string> joint_names_;

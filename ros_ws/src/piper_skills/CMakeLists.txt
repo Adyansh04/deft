@@ -71,6 +71,7 @@ add_library(skills_component SHARED
 target_link_libraries(skills_component PRIVATE
   piper_skills_core
   piper_robot::piper_robot
+  moveit_core::moveit_collision_detection
   cv_bridge::cv_bridge
   opencv_imgproc
   moveit_ros_planning_interface::moveit_move_group_interface
@@ -105,6 +106,7 @@ install(TARGETS skills_component
 add_library(task_scene_component SHARED src/scene_client.cpp src/task_scene.cpp)
 target_include_directories(task_scene_component PRIVATE include)
 target_link_libraries(task_scene_component PRIVATE
+  piper_robot::piper_robot
   geometric_shapes::geometric_shapes
   moveit_core::moveit_collision_detection
   rclcpp::rclcpp

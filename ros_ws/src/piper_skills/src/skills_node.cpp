@@ -127,6 +127,13 @@ struct Held
 constexpr const char * kHeldId = "held_object";
 constexpr const char * kTableId = "table";
 
+/// Why a grasp failed, and whether it left the arm down at the object.
+struct GraspFailure
+{
+    std::string why;
+    bool arm_stuck{false};
+};
+
 }  // namespace
 
 /**
@@ -1112,8 +1119,13 @@ private:
                 const auto grasped = graspAndLift(tcp, *above, candidate, object, phase);
                 if (!grasped)
                 {
-                    why = grasped.error();
+                    why = grasped.error().why;
                     RCLCPP_WARN(get_logger(), "Grasp %zu failed: %s", k, why.c_str());
+                    if (grasped.error().arm_stuck)
+                    {
+                        result.arm_stuck = true;
+                        return std::unexpected(why);
+                    }
                     continue;
                 }
                 result.grasp.pose = stamped(tcp, planning_frame_);
@@ -1138,7 +1150,7 @@ private:
     }
 
     /// One grasp: above, down, close, check, up. Returns the finger's travel on the object.
-    std::expected<double, std::string> graspAndLift(
+    std::expected<double, GraspFailure> graspAndLift(
         const Eigen::Isometry3d & tcp,
         const JointValues & above,
         const GraspCandidate & candidate,
@@ -1149,27 +1161,27 @@ private:
         if (const auto opened = motion_->gripper(gripperModel().openJoint(), gripper_effort_);
             !opened)
         {
-            return std::unexpected(opened.error());
+            return std::unexpected(GraspFailure{.why = opened.error()});
         }
         if (const auto moved = motion_->toJoints(above); !moved)
         {
-            return std::unexpected(moved.error());
+            return std::unexpected(GraspFailure{.why = moved.error()});
         }
         if (const auto stop = checkCancel(); !stop)
         {
-            return std::unexpected(stop.error());
+            return std::unexpected(GraspFailure{.why = stop.error()});
         }
         phase("descending");
         if (const auto down = motion_->linear(tcp); !down)
         {
             warnIfFailed(motion_->toJoints(above), "Backing up after a failed descent");
-            return std::unexpected(down.error());
+            return std::unexpected(GraspFailure{.why = down.error()});
         }
         phase("closing");
         const auto finger = motion_->gripper(gripperModel().closedJoint(), gripper_effort_);
         if (!finger)
         {
-            return std::unexpected(finger.error());
+            return std::unexpected(GraspFailure{.why = finger.error()});
         }
         const double opening_m = gripperModel().opening(*finger);
         if (opening_m <= held_min_width_m_
@@ -1180,10 +1192,11 @@ private:
                 "Opening after a miss");
             warnIfFailed(motion_->linear(backOff(tcp, pregrasp_m_)), "Backing off after a miss");
             return std::unexpected(
-                std::format(
-                    "the fingers stopped at {:.1f} mm, the object is {:.1f} mm wide",
-                    1000.0 * opening_m,
-                    1000.0 * candidate.object_width_m));
+                GraspFailure{
+                    .why = std::format(
+                        "the fingers stopped at {:.1f} mm, the object is {:.1f} mm wide",
+                        1000.0 * opening_m,
+                        1000.0 * candidate.object_width_m)});
         }
         RCLCPP_INFO(
             get_logger(),
@@ -1207,11 +1220,38 @@ private:
         attachHeld(tcp.inverse() * centre, held.size_m);
         held_ = held;
         phase("lifting");
+        // The object still rests on the table: its padded box may touch the table's until the
+        // grasp ends, or MoveIt finds the lift's start in collision.
+        const ScopedContacts resting(*scene_, {kHeldId}, {kTableId}, get_logger());
         Eigen::Isometry3d up = tcp;
         up.translation().z() += lift_m_;
-        if (const auto lifted = motion_->linear(up); !lifted)
+        const auto lifted = motion_->linear(up);
+        if (!lifted)
         {
-            return std::unexpected(lifted.error());
+            // Let the object go where it lies and back out: neither the scene nor the arm keeps it.
+            detachHeld();
+            warnIfFailed(
+                motion_->gripper(gripperModel().openJoint(), gripper_effort_),
+                "Opening after a failed lift");
+            if (const auto back = motion_->linear(backOff(tcp, pregrasp_m_)); !back)
+            {
+                RCLCPP_WARN(
+                    get_logger(),
+                    "Backing off after a failed lift failed: %s",
+                    back.error().c_str());
+                if (const auto above_again = motion_->toJoints(above); !above_again)
+                {
+                    return std::unexpected(
+                        GraspFailure{
+                            .why = std::format(
+                                "the lift failed ({}) and the arm could not back out ({})",
+                                lifted.error(),
+                                above_again.error()),
+                            .arm_stuck = true,
+                        });
+                }
+            }
+            return std::unexpected(GraspFailure{.why = lifted.error()});
         }
         const auto still = motion_->fingerTravel();
         if (!still || gripperModel().opening(*still) <= held_min_width_m_)
@@ -1221,11 +1261,13 @@ private:
                 motion_->gripper(gripperModel().openJoint(), gripper_effort_),
                 "Opening after a slip");
             return std::unexpected(
-                still
-                    ? std::format(
-                          "the object slipped out while lifting (the fingers closed to {:.1f} mm)",
-                          1000.0 * gripperModel().opening(*still))
-                    : std::string("no current finger position after the lift"));
+                GraspFailure{
+                    .why = still
+                               ? std::format(
+                                     "the object slipped out while lifting (the fingers closed to "
+                                     "{:.1f} mm)",
+                                     1000.0 * gripperModel().opening(*still))
+                               : std::string("no current finger position after the lift")});
         }
         return *finger;
     }
@@ -1468,6 +1510,8 @@ private:
                 continue;
             }
             phase("descending");
+            // The object comes down onto the table: its padded box may touch the table's from here.
+            const ScopedContacts landing(*scene_, {kHeldId}, {kTableId}, get_logger());
             if (const auto down = motion_->linear(release); !down)
             {
                 warnIfFailed(motion_->toJoints(*above_joints), "Backing up after a failed descent");

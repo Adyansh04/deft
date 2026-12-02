@@ -1,8 +1,21 @@
-# piper-stack
+# deft
 
-A ROS 2 Lyrical stack for the AgileX Piper arm with a Percipio GM461-E1 wrist camera: a C++
-`ros2_control` driver over CAN, Isaac Sim 6.2 for simulation and Isaac Lab 3.0 for training.
-Everything runs in Docker. Early development.
+A ROS 2 Lyrical manipulation stack for any robot arm. Behaviour trees run C++ skills (find, pick,
+place, contact-rich assembly) over MoveIt, with SAM 3.1 segmentation and GraspGenX grasps; every
+node runs against Isaac Sim 6.2 before the real arm, policies train in Isaac Lab 3.0, and LeRobot
+records data and runs policies. Everything runs in Docker. Early development.
+
+The core does not name a robot. Each robot brings its own packages (driver, description, MoveIt
+configuration, sensors) and a profile of its arms, grippers and cameras, and a task runs on the
+robots that can do it. Two-arm robots are planned for in the layout.
+
+| Robot | Status |
+|---|---|
+| AgileX Piper: 6 DoF, parallel gripper, Percipio GM461-E1 wrist camera | In use, in Isaac Sim and on the real arm |
+| Kinova Gen3: 7 DoF, Robotiq 2F-85 gripper | Planned |
+
+The packages still carry the `piper_` prefix; they become `deft_` as the core is separated from the
+Piper ([Architecture](docs/ARCHITECTURE.md)).
 
 ## Run
 

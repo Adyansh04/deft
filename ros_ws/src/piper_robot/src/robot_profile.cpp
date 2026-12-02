@@ -157,4 +157,14 @@ RobotProfile readProfile(rclcpp::Node & node)
     return profile;
 }
 
+DrivenArm readDrivenArm(rclcpp::Node & node)
+{
+    const RobotProfile profile = readProfile(node);
+    const Arm & arm = profile.arm(required<std::string>(node, "arm"));
+    return DrivenArm{
+        .planning_frame = profile.planning_frame,
+        .arm = arm,
+        .gripper = profile.gripper(arm.end_effector)};
+}
+
 }  // namespace piper_robot

@@ -3,6 +3,9 @@
 Needs move_group (piper_bringup with moveit:=true) and the parts' poses (Isaac Sim's sim/objects):
     ros2 launch piper_skills task_scene.launch.py \
         task_file:=/piper-stack/tasks/assembly/task.yaml use_sim_time:=true
+
+The planning frame, the TCP and the links a held part may touch come from the robot's profile
+(robot_config, the Piper's by default).
 """
 
 from launch import LaunchDescription
@@ -27,6 +30,13 @@ def generate_launch_description() -> LaunchDescription:
                 choices=['true', 'false'],
                 description='true: on the simulator clock (/clock), as the rest of the stack.',
             ),
+            DeclareLaunchArgument(
+                'robot_config',
+                default_value=PathJoinSubstitution(
+                    [FindPackageShare('piper_bringup'), 'config', 'robot.yaml']
+                ),
+                description="The robot's profile (robot.* parameters). Default: the Piper's.",
+            ),
             Node(
                 package='piper_skills',
                 executable='task_scene',
@@ -35,6 +45,7 @@ def generate_launch_description() -> LaunchDescription:
                     PathJoinSubstitution(
                         [FindPackageShare('piper_skills'), 'config', 'task_scene.yaml']
                     ),
+                    LaunchConfiguration('robot_config'),
                     {
                         'task_file': LaunchConfiguration('task_file'),
                         'use_sim_time': ParameterValue(

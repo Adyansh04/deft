@@ -110,6 +110,35 @@ TEST_F(RobotProfileTest, ReadsAnArmItsGripperAndItsCamera)
     EXPECT_NEAR(profile.camera("").hfov_rad, std::numbers::pi / 2.0, 1e-12);
 }
 
+TEST_F(RobotProfileTest, DrivenArmFollowsTheArmParameter)
+{
+    Overrides overrides = oneArm();
+    overrides.emplace_back("arm", "");
+    const DrivenArm driven = readDrivenArm(*node(overrides));
+    EXPECT_EQ(driven.arm.name, "main");
+    EXPECT_EQ(driven.gripper.joint, "finger");
+    overrides.back() = rclcpp::Parameter("arm", "left");
+    EXPECT_THROW(static_cast<void>(readDrivenArm(*node(overrides))), std::invalid_argument);
+}
+
+// The test robot's own profile file (test/test_robot): seven joints, a gripper that closes as its
+// joint grows, loaded as the launch files load a profile.
+TEST_F(RobotProfileTest, ReadsTheTestRobotsProfileFile)
+{
+    const auto n = std::make_shared<rclcpp::Node>(
+        "test_robot",
+        rclcpp::NodeOptions().arguments(
+            {"--ros-args", "--params-file", std::string(TEST_ROBOT_DIR) + "/robot.yaml"}));
+    const RobotProfile profile = readProfile(*n);
+    const Arm & arm = profile.arm("");
+    EXPECT_EQ(arm.joints.size(), 7U);
+    EXPECT_EQ(arm.wrist_turn_joint, "a7");
+    const GripperModel & model = profile.gripper(arm.end_effector).model;
+    EXPECT_DOUBLE_EQ(model.openJoint(), 0.0);
+    EXPECT_DOUBLE_EQ(model.closedJoint(), 0.8);
+    EXPECT_NEAR(model.opening(0.2), 0.0675, 1e-12);  // m, on the table's first segment
+}
+
 TEST_F(RobotProfileTest, NamesAMissingKey)
 {
     const auto n = node(without("robot.arm.main.tcp_frame"));

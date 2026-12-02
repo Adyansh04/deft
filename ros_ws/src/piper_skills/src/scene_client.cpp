@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <expected>
 #include <future>
 #include <map>
@@ -12,6 +14,7 @@
 #include <vector>
 
 #include <Eigen/Geometry>
+#include <moveit/collision_detection/collision_matrix.hpp>
 #include <moveit_msgs/msg/planning_scene.hpp>
 #include <moveit_msgs/msg/planning_scene_components.hpp>
 #include <moveit_msgs/srv/apply_planning_scene.hpp>
@@ -71,6 +74,61 @@ std::expected<moveit_msgs::msg::PlanningScene, std::string> SceneClient::get(
         return std::unexpected("move_group did not answer /get_planning_scene");
     }
     return reply.get()->scene;
+}
+
+std::expected<void, std::string> SceneClient::allowContacts(
+    const std::vector<std::string> & first,
+    const std::vector<std::string> & second,
+    bool allowed) const
+{
+    if (first.size() != second.size() || first.empty())
+    {
+        return std::unexpected("first and second must name the same, non-zero number of objects");
+    }
+    const auto current = get(moveit_msgs::msg::PlanningSceneComponents::ALLOWED_COLLISION_MATRIX);
+    if (!current)
+    {
+        return std::unexpected(current.error());
+    }
+    collision_detection::AllowedCollisionMatrix acm(current->allowed_collision_matrix);
+    for (std::size_t i = 0; i < first.size(); ++i)
+    {
+        acm.setEntry(first[i], second[i], allowed);
+    }
+    moveit_msgs::msg::PlanningScene diff;
+    acm.getMessage(diff.allowed_collision_matrix);
+    return apply(std::move(diff));
+}
+
+ScopedContacts::ScopedContacts(
+    const SceneClient & scene,
+    std::vector<std::string> first,
+    std::vector<std::string> second,
+    rclcpp::Logger logger)
+    : scene_(&scene)
+    , first_(std::move(first))
+    , second_(std::move(second))
+    , logger_(std::move(logger))
+{
+    if (const auto allowed = scene_->allowContacts(first_, second_, true); !allowed)
+    {
+        RCLCPP_WARN(logger_, "Allowing contacts failed: %s", allowed.error().c_str());
+    }
+}
+
+ScopedContacts::~ScopedContacts()
+{
+    try
+    {
+        if (const auto forbidden = scene_->allowContacts(first_, second_, false); !forbidden)
+        {
+            RCLCPP_WARN(logger_, "Forbidding contacts again failed: %s", forbidden.error().c_str());
+        }
+    }
+    catch (const std::exception & error)
+    {
+        RCLCPP_ERROR(logger_, "Forbidding contacts again failed: %s", error.what());
+    }
 }
 
 std::expected<std::map<std::string, Eigen::Isometry3d>, std::string> SceneClient::objectPoses(

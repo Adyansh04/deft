@@ -6,6 +6,7 @@ find_package(piper_cmake REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(moveit_msgs REQUIRED)
+find_package(piper_robot REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 
@@ -19,6 +20,7 @@ target_include_directories(piper_teleop_key_map PUBLIC
 add_executable(keyboard_jog src/keyboard_jog.cpp)
 piper_target_defaults(keyboard_jog)
 target_link_libraries(keyboard_jog PRIVATE
+  piper_robot::piper_robot
   piper_teleop_key_map
   ${control_msgs_TARGETS}
   ${geometry_msgs_TARGETS}

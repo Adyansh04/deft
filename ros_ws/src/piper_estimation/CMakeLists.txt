@@ -7,6 +7,7 @@ find_package(Eigen3 REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(kdl_parser REQUIRED)
 find_package(orocos_kdl_vendor REQUIRED)
+find_package(piper_robot REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
@@ -24,6 +25,7 @@ add_library(state_estimator_component SHARED src/state_estimator.cpp)
 piper_target_defaults(state_estimator_component)
 target_link_libraries(state_estimator_component PRIVATE
   piper_estimation
+  piper_robot::piper_robot
   ${geometry_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
   ${std_msgs_TARGETS}

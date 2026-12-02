@@ -20,6 +20,7 @@
 #include "control_msgs/msg/joint_jog.hpp"
 #include "geometry_msgs/msg/twist_stamped.hpp"
 #include "moveit_msgs/srv/servo_command_type.hpp"
+#include "piper_robot/robot_profile.hpp"
 #include "piper_teleop/key_map.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
@@ -72,37 +73,33 @@ class KeyboardJog : public rclcpp::Node
 public:
     KeyboardJog()
         : Node("keyboard_jog")
-        , linear_speed_mps_(declare_parameter("linear_speed_mps", 0.05))
-        , angular_speed_radps_(declare_parameter("angular_speed_radps", 0.3))
-        , joint_speed_radps_(declare_parameter("joint_speed_radps", 0.3))
-        , key_hold_s_(declare_parameter("key_hold_s", 0.15))
-        , base_frame_(declare_parameter("base_frame", std::string("base_link")))
-        , tool_frame_(declare_parameter("tool_frame", std::string("tcp")))
-        , joint_names_(declare_parameter(
-              "joint_names",
-              std::vector<std::string>{"joint1", "joint2", "joint3", "joint4", "joint5", "joint6"}))
-        , gripper_joint_(declare_parameter("gripper_joint", std::string("joint7")))
-        , gripper_open_m_(declare_parameter("gripper_open_m", 0.035))
-        , gripper_closed_m_(declare_parameter("gripper_closed_m", 0.0))
-        , gripper_effort_nm_(declare_parameter("gripper_effort_nm", 1.0))
+        , robot_(piper_robot::readDrivenArm(*this))
+        , linear_speed_mps_(piper_robot::required<double>(*this, "linear_speed_mps"))
+        , angular_speed_radps_(piper_robot::required<double>(*this, "angular_speed_radps"))
+        , joint_speed_radps_(piper_robot::required<double>(*this, "joint_speed_radps"))
+        , key_hold_s_(piper_robot::required<double>(*this, "key_hold_s"))
+        , base_frame_(robot_.arm.base_frame)
+        , tool_frame_(robot_.arm.tcp_frame)
+        , joint_names_(robot_.arm.joints)
+        , gripper_joint_(robot_.gripper.joint)
+        , gripper_open_joint_(robot_.gripper.model.openJoint())
+        , gripper_closed_joint_(robot_.gripper.model.closedJoint())
+        , gripper_effort_nm_(piper_robot::required<double>(*this, "gripper_effort_nm"))
         , twist_pub_(
               create_publisher<geometry_msgs::msg::TwistStamped>(
-                  declare_parameter("twist_topic", std::string("/servo_node/delta_twist_cmds")),
+                  piper_robot::required<std::string>(*this, "twist_topic"),
                   rclcpp::SystemDefaultsQoS()))
         , jog_pub_(
               create_publisher<control_msgs::msg::JointJog>(
-                  declare_parameter("joint_jog_topic", std::string("/servo_node/delta_joint_cmds")),
+                  piper_robot::required<std::string>(*this, "joint_jog_topic"),
                   rclcpp::SystemDefaultsQoS()))
         , command_type_(
-              create_client<ServoCommandType>(declare_parameter(
-                  "command_type_service", std::string("/servo_node/switch_command_type"))))
-        , gripper_(
-              rclcpp_action::create_client<GripperCommand>(
-                  this,
-                  declare_parameter(
-                      "gripper_action", std::string("/gripper_controller/gripper_cmd"))))
+              create_client<ServoCommandType>(
+                  piper_robot::required<std::string>(*this, "command_type_service")))
+        , gripper_(rclcpp_action::create_client<GripperCommand>(this, robot_.gripper.action))
         , timer_(create_wall_timer(
-              std::chrono::duration<double>(1.0 / declare_parameter("publish_rate_hz", 50.0)),
+              std::chrono::duration<double>(
+                  1.0 / piper_robot::required<double>(*this, "publish_rate_hz")),
               [this] { tick(); }))
     {}
 
@@ -143,10 +140,10 @@ private:
                 hold(ServoCommandType::Request::JOINT_JOG);
                 break;
             case Kind::kGripperOpen:
-                moveGripper(gripper_open_m_);
+                moveGripper(gripper_open_joint_);
                 break;
             case Kind::kGripperClose:
-                moveGripper(gripper_closed_m_);
+                moveGripper(gripper_closed_joint_);
                 break;
             case Kind::kToggleFrame:
                 tool_frame_active_ = !tool_frame_active_;
@@ -220,6 +217,8 @@ private:
         gripper_->async_send_goal(goal);
     }
 
+    // The arm and gripper from the robot's profile (robot.yaml), first: the members below use it.
+    piper_robot::DrivenArm robot_;
     double linear_speed_mps_;
     double angular_speed_radps_;
     double joint_speed_radps_;
@@ -228,8 +227,9 @@ private:
     std::string tool_frame_;
     std::vector<std::string> joint_names_;
     std::string gripper_joint_;
-    double gripper_open_m_;
-    double gripper_closed_m_;
+    // In the gripper joint's unit, from the profile's opening table.
+    double gripper_open_joint_;
+    double gripper_closed_joint_;
     double gripper_effort_nm_;
     rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr twist_pub_;
     rclcpp::Publisher<control_msgs::msg::JointJog>::SharedPtr jog_pub_;

@@ -24,6 +24,7 @@ Python: it sequences ROS services and actions a few times a minute (data generat
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import math
 import os
 import random
@@ -35,6 +36,7 @@ from pathlib import Path
 import numpy as np
 import rclpy
 import yaml
+from ament_index_python.packages import get_package_share_directory
 from control_msgs.action import ParallelGripperCommand
 from piper_msgs.action import MoveArmToNamedPose, RunStage
 from piper_msgs.srv import AllowContacts
@@ -48,15 +50,29 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from tf2_msgs.msg import TFMessage
 
+_spec = importlib.util.spec_from_file_location(
+    'robot_profile',
+    Path(get_package_share_directory('piper_robot')) / 'python' / 'robot_profile.py',
+)
+robot_profile = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(robot_profile)
+#: The robot's profile: ``ROBOT_PROFILE``, else the Piper's (piper_bringup/config/robot.yaml).
+PROFILE = robot_profile.load(
+    os.environ.get(
+        'ROBOT_PROFILE',
+        Path(get_package_share_directory('piper_bringup')) / 'config' / 'robot.yaml',
+    )
+)
+_GRIPPER = robot_profile.gripper(PROFILE, robot_profile.arm(PROFILE)['end_effector'])
 #: The links a policy's gripper touches parts and their supports with, and what it comes near.
-GRIPPER_LINKS = ('gripper_base', 'link6', 'link7', 'link8')
+GRIPPER_LINKS = tuple(_GRIPPER['touch_links'])
 #: LeRobot's command line with the Piper's plugins, in LeRobot's own environment.
 LEROBOT_PYTHON = '/opt/lerobot-venv/bin/python'
 LEROBOT_DIR = Path('/piper-stack/ros_ws/src/piper_lerobot/lerobot')
-#: The gripper's action, its finger joint, and that finger's travel fully open in m (skills.yaml).
-GRIPPER_ACTION = '/gripper_controller/gripper_cmd'
-GRIPPER_JOINT = 'joint7'
-GRIPPER_OPEN_M = 0.035
+#: The gripper's action, its joint, and that joint fully open, in its unit (the profile).
+GRIPPER_ACTION = _GRIPPER['action']
+GRIPPER_JOINT = _GRIPPER['joint']
+GRIPPER_OPEN_M = robot_profile.open_joint(_GRIPPER)
 
 #: The marker is latched: a recorder that starts late still reads the current one.
 QOS_MARKER = QoSProfile(

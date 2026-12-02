@@ -56,6 +56,21 @@ public:
         std::uint32_t components) const;
 
     /**
+     * @brief Allows or forbids contacts between pairs of scene objects or robot links.
+     * @details Reads the allowed collision matrix and writes it back whole, as a diff's matrix
+     * replaces the scene's.
+     * @param[in] first The first of each pair: object ids or link names.
+     * @param[in] second The second of each pair, as many as `first`.
+     * @param[in] allowed Whether the pairs may touch.
+     * @return Nothing, or why not: the lists differ in length or are empty, or move_group did not
+     * answer or refused the change.
+     */
+    [[nodiscard]] std::expected<void, std::string> allowContacts(
+        const std::vector<std::string> & first,
+        const std::vector<std::string> & second,
+        bool allowed) const;
+
+    /**
      * @brief Where objects of the scene's world are, in the planning frame.
      * @param[in] ids The objects' ids.
      * @return Their poses by id, those not in the world (attached or unknown) left out.
@@ -67,6 +82,41 @@ private:
     rclcpp::Client<moveit_msgs::srv::ApplyPlanningScene>::SharedPtr apply_client_;
     rclcpp::Client<moveit_msgs::srv::GetPlanningScene>::SharedPtr get_client_;
     std::chrono::milliseconds timeout_;
+};
+
+/**
+ * @class ScopedContacts
+ * @brief Allows contacts between pairs of scene objects or links while it lives, and forbids them
+ * again when it ends.
+ * @details For a held object on its support: picked up or put down, it touches the support, and
+ * MoveIt would find each move's start in collision. A failed change of the matrix is logged, as the
+ * move that follows reports its own failure.
+ */
+class ScopedContacts
+{
+public:
+    /**
+     * @param[in] scene The scene client; it outlives this object.
+     * @param[in] first The first of each pair: object ids or link names.
+     * @param[in] second The second of each pair, as many as `first`.
+     * @param[in] logger Where a failed change is reported.
+     */
+    ScopedContacts(
+        const SceneClient & scene,
+        std::vector<std::string> first,
+        std::vector<std::string> second,
+        rclcpp::Logger logger);
+    ~ScopedContacts();
+    ScopedContacts(const ScopedContacts &) = delete;
+    ScopedContacts & operator=(const ScopedContacts &) = delete;
+    ScopedContacts(ScopedContacts &&) = delete;
+    ScopedContacts & operator=(ScopedContacts &&) = delete;
+
+private:
+    const SceneClient * scene_;
+    std::vector<std::string> first_;
+    std::vector<std::string> second_;
+    rclcpp::Logger logger_;
 };
 
 }  // namespace piper_skills

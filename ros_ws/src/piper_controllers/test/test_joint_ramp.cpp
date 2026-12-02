@@ -113,6 +113,23 @@ TEST(JointRamp, KeepsWantedPositionsAndTargetsInsideTheLimits)
     EXPECT_NEAR(targets[1], -2.0, 1e-6);
 }
 
+// A continuous joint (a Kinova Gen3's wrist) has infinite limits: nothing clamps it.
+TEST(JointRamp, MovesAContinuousJointPastAFullTurn)
+{
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    JointRamp ramp({-kInf}, {kInf}, {7.0}, kScale, kMaxVel, kMaxAcc);
+    const std::array<double, 1> start{6.5};
+    ramp.reset(start);
+    const std::array<float, 1> action{0.0F};
+    ramp.want(action);
+    double target = start[0];
+    for (int i = 0; i < 2000; ++i)
+    {
+        target = ramp.step(kDtS)[0];
+    }
+    EXPECT_NEAR(target, 7.0, 1e-6);  // rad, beyond 2 pi
+}
+
 TEST(JointRamp, ClampsAResetOutsideTheLimits)
 {
     JointRamp ramp = twoJoints();

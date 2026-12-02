@@ -93,7 +93,10 @@ The ZMQ protocol (`include/piper_lerobot/bridge_protocol.hpp`) is request-reply 
 `tcp://127.0.0.1:5590`: `observe`, `act` with the seven targets, `release`. A joint's jog velocity
 is `jog_gain` (10 /s) times its distance to the target, capped at `max_jog_velocity` (1 rad/s);
 when no target has come for `target_timeout_s` (0.5 s) the bridge stops jogging and Servo ramps
-the arm down. Parameters: `config/lerobot_bridge.yaml`.
+the arm down. Parameters: `config/lerobot_bridge.yaml`, then the robot's profile (its arm's
+joints and trajectory controller, the gripper's joint and action) and its overlay for the bridge
+(the cameras and their topics, the gripper's deadband and effort), the Piper's in
+`piper_bringup/config/`.
 
 ## Tests
 

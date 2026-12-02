@@ -40,8 +40,24 @@ const piper_robot::Arm & arm = profile.arm("");  // the only arm
 const double effort = piper_robot::required<double>(*this, "gripper.effort");
 ```
 
-`required<T>` declares a parameter without a default and throws `std::invalid_argument` naming it
-when no file sets it.
+`readDrivenArm(*this)` gives a node that drives one arm its planning frame, that arm (its `arm`
+parameter, empty for the only one) and the arm's gripper. `required<T>` declares a parameter
+without a default and throws `std::invalid_argument` naming it when no file sets it.
+
+## In Python outside ROS
+
+The simulator, Isaac Lab, the GraspGenX server and LeRobot's plugins run in their own Python
+environments, so they load `python/robot_profile.py` by path (installed to
+`share/piper_robot/python/`): `load(path)`, `arm(profile, name)`, `gripper(profile, name)` and
+`open_joint(gripper)`.
+
+## The robot contract
+
+`python/robot_contract.py`'s `problems(profile, urdf, srdf, controllers)` lists what in a profile
+does not match the robot's URDF, SRDF and `controllers.yaml`: joints, frames, groups and states,
+the opening table against the gripper joint's limits, touch links and camera frames, and the
+controllers' joints. Each robot's bringup package runs it in a test (`piper_bringup`'s
+`test/test_robot_profile.py`).
 
 ## Tests
 
@@ -49,7 +65,8 @@ when no file sets it.
 ./scripts/manage.sh test piper_robot
 ```
 
-The gripper table (prismatic and linkage, clamping, bad tables) and the profile reader (a 7-joint
-arm with a linkage gripper, missing keys, wrong types, two arms). Each robot's bringup package
-checks its own profile against its URDF, SRDF and controllers (`piper_bringup`'s
-`test/test_robot_profile.py`).
+The gripper table (prismatic and linkage, clamping, bad tables), the profile readers in C++ and
+Python (missing keys, wrong types, two arms), and the robot contract. `test/test_robot/` is a
+second robot that is not the Piper (seven joints named otherwise, two of them continuous, a gripper
+on a revolute joint that closes non-linearly) with its URDF, SRDF, controllers and profile: the
+readers and the contract run on it, so nothing in the core can quietly assume the Piper.
