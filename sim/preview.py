@@ -1,9 +1,10 @@
 """Renders a task's assets in Isaac Sim, headless, to PNG files, as the simulator has them.
 
 Builds the simulator's world from sim.yaml on its engine (PHYSICS_ENGINE overrides it): the table,
-the light and the arm in the task's preview pose. Places the task's parts at a state's poses and
-lets them settle (dynamic parts stay where they are put in the goal state), then renders the task's
-preview views and the overhead camera's view. Run inside the sim image:
+the light and the arm in the task's preview pose. Places the task's parts at a state's poses (start,
+goal, or before:<stage> with the earlier stages' parts at their goals) and lets them settle (parts
+placed off their start stay where they are put), then renders the task's preview views and the
+overhead camera's view where the robot has one. Run inside the sim image:
 
     /isaac-sim/python.sh /deft/sim/preview.py --task /deft/tasks/assembly \
         --state goal --out /deft/data/preview/assembly
@@ -120,6 +121,8 @@ def render(app, cfg: dict, args: argparse.Namespace) -> None:
     from pxr import Gf, Sdf, UsdLux, UsdPhysics
 
     spec = task_spec.load(args.task)
+    if args.state.startswith('before:'):
+        spec.states[args.state] = task_spec.state_before(spec, args.state.removeprefix('before:'))
     stage = omni.usd.get_context().get_stage()
     world.build(stage, {**cfg['world'], 'cubes': []})
     # A key light for shape and shadow; the simulator's world has the dome light only.
@@ -153,10 +156,11 @@ def render(app, cfg: dict, args: argparse.Namespace) -> None:
         sensors.define_camera(stage, path, T, VIEW_CAMERA)
         cameras[name] = (path, VIEW_CAMERA)
     overhead = cfg['overhead_camera']
-    # The robot's base, and so its world frame, is the stage's origin.
-    _, T = robot.frame_in_body(urdf, overhead['frame'])
-    sensors.define_camera(stage, '/World/Preview/overhead', T, overhead)
-    cameras['overhead'] = ('/World/Preview/overhead', overhead)
+    if overhead.get('enabled', True):
+        # The robot's base, and so its world frame, is the stage's origin.
+        _, T = robot.frame_in_body(urdf, overhead['frame'])
+        sensors.define_camera(stage, '/World/Preview/overhead', T, overhead)
+        cameras['overhead'] = ('/World/Preview/overhead', overhead)
 
     physics_hz, render_hz = cfg['app']['physics_hz'], cfg['app']['render_hz']
     if engine == 'newton':
@@ -184,7 +188,7 @@ def render(app, cfg: dict, args: argparse.Namespace) -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     for name, annotator in annotators.items():
         image = np.asarray(annotator.get_data())[..., :3]
-        out = args.out / f'{spec.name}_{args.state}_{name}.png'
+        out = args.out / f'{spec.name}_{args.state.replace(":", "_")}_{name}.png'
         Image.fromarray(image).save(out)
         log.info('Wrote %s', out)
 
@@ -193,7 +197,11 @@ def main() -> None:
     """Start Isaac Sim headless, render a task's preview and exit with 0 on success."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--task', type=Path, required=True, help="The task's directory")
-    parser.add_argument('--state', choices=('start', 'goal'), default='start')
+    parser.add_argument(
+        '--state',
+        default='start',
+        help="start, goal, or before:<stage> (the earlier stages' parts at their goals)",
+    )
     parser.add_argument('--out', type=Path, required=True, help='Directory for the PNG files')
     parser.add_argument('--config', required=True, help="The robot's sim config")
     parser.add_argument('--settle-s', type=float, default=2.0, help='Simulation time to settle')
