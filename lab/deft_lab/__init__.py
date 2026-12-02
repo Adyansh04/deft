@@ -15,6 +15,8 @@ REACH_TASK = 'Piper-Reach'
 GEN3_INSERT_TASK = 'Gen3-PegInsert'
 #: Isaac Lab's FORGE peg insertion on its Franka, trained the same way: the Gen3's reference.
 FRANKA_INSERT_TASK = 'Franka-Forge-PegInsert'
+#: FORGE's rl_games settings for its peg insertion (Isaac Lab ships no RSL-RL ones).
+FORGE_RL_GAMES = 'isaaclab_tasks.contrib.forge.agents:rl_games_ppo_cfg.yaml'
 
 
 def register() -> None:
@@ -37,6 +39,8 @@ def register() -> None:
         kwargs={
             'env_cfg_entry_point': 'deft_lab.gen3_insertion:Gen3PegInsertCfg',
             'rsl_rl_cfg_entry_point': 'deft_lab.agents:Gen3InsertPPORunnerCfg',
+            # FORGE's own trainer and settings.
+            'rl_games_cfg_entry_point': FORGE_RL_GAMES,
         },
     )
     gym.register(
@@ -48,5 +52,6 @@ def register() -> None:
                 'isaaclab_tasks.contrib.forge.forge_env_cfg:ForgeTaskPegInsertCfg'
             ),
             'rsl_rl_cfg_entry_point': 'deft_lab.agents:FrankaInsertPPORunnerCfg',
+            'rl_games_cfg_entry_point': FORGE_RL_GAMES,
         },
     )
