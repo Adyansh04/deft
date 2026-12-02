@@ -79,6 +79,7 @@ done
 set +u
 # shellcheck disable=SC1091 # sourced inside the container
 source /opt/ros/lyrical/setup.bash
+# shellcheck disable=SC1091 # colcon writes it; absent before the first build
 [[ -f /deft/ros_ws/install/setup.bash ]] && source /deft/ros_ws/install/setup.bash
 set -u
 # The daemon keeps reporting nodes that are gone; restart it so the check below is real.
