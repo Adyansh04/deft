@@ -2,7 +2,7 @@
 # The stack on the real arm over CAN (can_follower, up at 1 Mbit/s: scripts/setup-host.sh can).
 # Read-only unless enable:=true is passed; any motion needs the operator at the arm.
 #
-#   ./scripts/run/real.sh <variant> [name:=value...] [--print]
+#   ./ros_ws/src/robots/piper/scripts/run/real.sh <variant> [name:=value...] [--print]
 #
 #   arm      joint states, the controllers and RViz; enable:=true to command the arm
 #   camera   arm as above, plus the wrist camera with its frames from the robot description
@@ -12,8 +12,8 @@
 #   stop     end whichever stack is running
 #
 # name:=value arguments go to the bringup launch. --print lists the commands instead of opening them.
-# shellcheck source=../lib/panes.sh
-source "$(dirname "$0")/../lib/panes.sh"
+# shellcheck source=../../../../../../scripts/lib/panes.sh
+source "$(dirname "$0")/../../../../../../scripts/lib/panes.sh"
 parse_args "$@"
 
 readonly BRINGUP="ros2 launch piper_bringup bringup.launch.py hardware:=can motion:=true rviz:=true"
@@ -39,8 +39,8 @@ case "${VARIANT}" in
         container camera "${CAMERA}"
         container monitor "${MONITOR}"
         container segmentation "ros2 launch deft_perception sam3_segmentation.launch.py"
-        container grasps "ros2 launch deft_perception grasp_generation.launch.py"
-        container skills "wait_for_service /compute_ik && ros2 launch deft_skills skills.launch.py"
+        container grasps "ros2 launch deft_perception grasp_generation.launch.py robot:=piper"
+        container skills "wait_for_service /compute_ik && ros2 launch deft_skills skills.launch.py robot:=piper"
         container executor "ros2 launch deft_bt bt_executor.launch.py"
         staged run "${WAIT_RUN_TREE}" "${RUN}"
         ;;

@@ -103,7 +103,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends shellcheck \
     && rm -rf /var/lib/apt/lists/* \
     && UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin uv tool install "ruff==${RUFF_VERSION}"
 
-# PlotJuggler 4 for live plots and bags (layouts in piper_bringup/config/plotjuggler), with its
+# PlotJuggler 4 for live plots and bags (layouts in each robot's bringup config/plotjuggler), with its
 # official ROS 2 topic subscriber, ROS message parser and MCAP loader, each checked by sha256. Its
 # apt repository serves amd64 only: an arm64 image goes without.
 ARG PLOTJUGGLER_VERSION=4.1.0-1

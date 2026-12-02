@@ -2,14 +2,14 @@
 # The wrist camera on its own (Percipio GM461-E1 over Ethernet), with its colour, depth and cloud
 # in RViz. Its frames come from the driver here, not from the robot description.
 #
-#   ./scripts/run/camera.sh <variant> [name:=value...] [--print]
+#   ./ros_ws/src/robots/piper/scripts/run/camera.sh <variant> [name:=value...] [--print]
 #
 #   view   the driver and RViz
 #   stop   end whichever stack is running
 #
 # name:=value arguments go to the camera launch (device_ip, resolutions, frame_rate).
-# shellcheck source=../lib/panes.sh
-source "$(dirname "$0")/../lib/panes.sh"
+# shellcheck source=../../../../../../scripts/lib/panes.sh
+source "$(dirname "$0")/../../../../../../scripts/lib/panes.sh"
 parse_args "$@"
 
 case "${VARIANT}" in

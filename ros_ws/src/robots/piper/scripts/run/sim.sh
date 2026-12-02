@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The stack against the Piper in Isaac Sim (sim/sim.py), on the simulator's clock.
 #
-#   ./scripts/run/sim.sh <variant> [name:=value...] [--print]
+#   ./ros_ws/src/robots/piper/scripts/run/sim.sh <variant> [name:=value...] [--print]
 #
 #   arm      the simulator, then robot_state_publisher and the controllers on hardware:=isaac, RViz
 #   moveit   arm, plus MoveIt (OMPL, Pilz, pick_ik) with its RViz panel
@@ -9,7 +9,7 @@
 #   mission  moveit, plus SAM 3.1, GraspGenX, the skills and the behaviour tree executor, and a pane
 #            that sends a PickAndPlace run (red cube to the left third) each time Enter is pressed
 #   shadow   the simulator alone, as a digital twin: its arm follows /joint_states of the stack that
-#            ./scripts/run/real.sh (or mock.sh) runs, its own state on /shadow/joint_states and its
+#            ./ros_ws/src/robots/piper/scripts/run/real.sh (or mock.sh) runs, its own state on /shadow/joint_states and its
 #            camera under /shadow/wrist_camera, with an image view of the two cameras
 #   stop     end the stack (the simulator stops with its pane's Ctrl-C)
 #
@@ -20,8 +20,8 @@
 # LIVESTREAM=true streams Isaac Sim's UI over WebRTC (for a simulator on another machine: NVIDIA's
 # Isaac Sim WebRTC Streaming Client, 49100/tcp and 47998/udp). name:=value arguments go to the
 # bringup launch. --print lists the commands.
-# shellcheck source=../lib/panes.sh
-source "$(dirname "$0")/../lib/panes.sh"
+# shellcheck source=../../../../../../scripts/lib/panes.sh
+source "$(dirname "$0")/../../../../../../scripts/lib/panes.sh"
 parse_args "$@"
 
 readonly BRINGUP="ros2 launch piper_bringup bringup.launch.py hardware:=isaac${TASK:+ task_file:=/deft/tasks/${TASK}/task.yaml}"
@@ -30,11 +30,11 @@ readonly BRINGUP="ros2 launch piper_bringup bringup.launch.py hardware:=isaac${T
 readonly JOG='ros2 run deft_teleop keyboard_jog --ros-args --params-file "$(ros2 pkg prefix deft_teleop)/share/deft_teleop/config/keyboard_jog.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/robot.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/overrides/keyboard_jog.yaml" -p use_sim_time:=true'
 # The robot description the simulator imports, written by the dev container (it has xacro).
 readonly URDF='mkdir -p /deft/data/sim && xacro /deft/ros_ws/src/robots/piper/piper_description/urdf/piper.urdf.xacro > /deft/data/sim/piper.urdf'
-readonly SIM="./scripts/manage.sh exec bash -c '${URDF}' && HOST_UID=\$(id -u) HOST_GID=\$(id -g) docker compose --profile sim up -d sim && docker exec -it -e HEADLESS=\${HEADLESS:-true} -e PHYSICS_ENGINE=\${PHYSICS_ENGINE:-physx} -e SIM_MODE=\${SIM_MODE:-control} -e TASK=\${TASK:-} -e LIVESTREAM=\${LIVESTREAM:-false} deft-sim /isaac-sim/python.sh /deft/sim/sim.py"
+readonly SIM="./scripts/manage.sh exec bash -c '${URDF}' && HOST_UID=\$(id -u) HOST_GID=\$(id -g) docker compose --profile sim up -d sim && docker exec -it -e HEADLESS=\${HEADLESS:-true} -e PHYSICS_ENGINE=\${PHYSICS_ENGINE:-physx} -e SIM_MODE=\${SIM_MODE:-control} -e TASK=\${TASK:-} -e LIVESTREAM=\${LIVESTREAM:-false} deft-sim /isaac-sim/python.sh /deft/sim/sim.py --config /deft/ros_ws/src/robots/piper/piper_bringup/config/sim.yaml"
 readonly WAIT_CLOCK="wait_for /clock 'timeout 10 ros2 topic echo --once /clock'"
 readonly SEGMENT="ros2 launch deft_perception sam3_segmentation.launch.py use_sim_time:=true"
-readonly GRASPS="ros2 launch deft_perception grasp_generation.launch.py"
-readonly SKILLS="ros2 launch deft_skills skills.launch.py use_sim_time:=true"
+readonly GRASPS="ros2 launch deft_perception grasp_generation.launch.py robot:=piper"
+readonly SKILLS="ros2 launch deft_skills skills.launch.py robot:=piper use_sim_time:=true"
 readonly EXECUTOR="ros2 launch deft_bt bt_executor.launch.py use_sim_time:=true"
 readonly WAIT_RUN_TREE="wait_for /run_tree 'timeout 10 ros2 action list | grep -qx /run_tree'"
 readonly RUN="ros2 action send_goal --feedback /run_tree deft_msgs/action/RunTree \"{tree: PickAndPlace, blackboard: ['object=red cube', 'place_region=left']}\""
