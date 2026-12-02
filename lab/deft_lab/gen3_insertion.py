@@ -343,6 +343,10 @@ class Gen3ForgeEnv(ForgeEnv):
         }
 
     def _get_rewards(self):
+        # Factory's action penalty is one norm over every environment's actions, scaled by 0: a NaN
+        # action in one environment (its state went NaN) makes every environment's reward NaN.
+        self.actions = torch.nan_to_num(self.actions, nan=0.0, posinf=0.0, neginf=0.0)
+        self.prev_actions = torch.nan_to_num(self.prev_actions, nan=0.0, posinf=0.0, neginf=0.0)
         return torch.nan_to_num(super()._get_rewards(), nan=0.0, posinf=0.0, neginf=0.0)
 
     def _gripper_pose(self, knuckle_rad: float) -> torch.Tensor:
