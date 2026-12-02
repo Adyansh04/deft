@@ -67,7 +67,12 @@ RUN wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/
         cuda-nvcc-${CUDA_VERSION} \
         cuda-cudart-dev-${CUDA_VERSION} \
         libnvinfer11=${TENSORRT_VERSION} \
+        libnvinfer-lean11=${TENSORRT_VERSION} \
+        libnvinfer-dispatch11=${TENSORRT_VERSION} \
+        libnvinfer-plugin11=${TENSORRT_VERSION} \
+        libnvinfer-vc-plugin11=${TENSORRT_VERSION} \
         libnvinfer-headers-dev=${TENSORRT_VERSION} \
+        libnvinfer-safe-headers-dev=${TENSORRT_VERSION} \
         libnvinfer-dev=${TENSORRT_VERSION} \
         libnvonnxparsers11=${TENSORRT_VERSION} \
         libnvonnxparsers-dev=${TENSORRT_VERSION} \
