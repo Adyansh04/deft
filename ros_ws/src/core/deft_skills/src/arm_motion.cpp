@@ -57,6 +57,9 @@ ArmMotion::ArmMotion(const rclcpp::Node::SharedPtr & node, MotionSettings settin
     group_.setPoseReferenceFrame(settings_.planning_frame);
     group_.setPlanningTime(settings_.planning_time_s);
     group_.setNumPlanningAttempts(settings_.attempts);
+    // Listening from the start: a monitor started by the first query may not hear the joints in
+    // time and leave that query without a state.
+    group_.startStateMonitor(0.0);
     ik_client_ = node_->create_client<moveit_msgs::srv::GetPositionIK>("/compute_ik");
     gripper_client_ = rclcpp_action::create_client<control_msgs::action::ParallelGripperCommand>(
         node_, settings_.gripper_action);
@@ -184,6 +187,11 @@ std::expected<JointValues, std::string> ArmMotion::ik(const Eigen::Isometry3d & 
     {
         return std::unexpected("compute_ik is not offered: is move_group running?");
     }
+    const auto current = group_.getCurrentState(1.0);
+    if (!current)
+    {
+        return std::unexpected("no current robot state");
+    }
     auto request = std::make_shared<moveit_msgs::srv::GetPositionIK::Request>();
     auto & ik = request->ik_request;
     ik.group_name = settings_.group;
@@ -192,7 +200,7 @@ std::expected<JointValues, std::string> ArmMotion::ik(const Eigen::Isometry3d & 
     ik.pose_stamped.header.frame_id = settings_.planning_frame;
     ik.pose_stamped.pose = tf2::toMsg(tcp);
     ik.timeout = rclcpp::Duration(settings_.ik_timeout);
-    moveit::core::robotStateToRobotStateMsg(*group_.getCurrentState(), ik.robot_state);
+    moveit::core::robotStateToRobotStateMsg(*current, ik.robot_state);
     auto future = ik_client_->async_send_request(request);
     if (future.wait_for(settings_.ik_timeout + settings_.service_wait) != std::future_status::ready)
     {
