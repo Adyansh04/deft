@@ -154,6 +154,14 @@ def generate_launch_description():
                 choices=['true', 'false'],
                 description='true: open RViz here, with the MoveIt panel if moveit:=true.',
             ),
+            DeclareLaunchArgument(
+                'rviz_config',
+                default_value=PathJoinSubstitution(
+                    [FindPackageShare('piper_moveit_config'), 'config', 'moveit.rviz']
+                ),
+                description="With moveit:=true, the RViz config RViz opens with: MoveIt's own by "
+                "default; this package's rviz/mission.rviz adds the camera, perception and grasps.",
+            ),
             Node(
                 package='robot_state_publisher',
                 executable='robot_state_publisher',
@@ -199,6 +207,7 @@ def generate_launch_description():
                 launch_arguments={
                     'servo': LaunchConfiguration('servo'),
                     'rviz': rviz,
+                    'rviz_config': LaunchConfiguration('rviz_config'),
                     'use_sim_time': use_sim_time,
                 }.items(),
                 condition=IfCondition(moveit),
