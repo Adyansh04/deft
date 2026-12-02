@@ -53,6 +53,8 @@
 #include <tf2_ros/transform_listener.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "piper_robot/gripper_model.hpp"
+#include "piper_robot/robot_profile.hpp"
 #include "piper_skills/arm_motion.hpp"
 #include "piper_skills/camera_capture.hpp"
 #include "piper_skills/grasp_selection.hpp"
@@ -204,70 +206,70 @@ private:
     // ------------------------------------------------------------------------------------------
     // Parameters
 
+    // No defaults here: every value comes from skills.yaml, the robot's profile or its overlay.
     template <typename T>
-    T param(const std::string & name, const T & fallback)
+    T param(const std::string & name)
     {
-        return declare_parameter<T>(name, fallback);
+        return piper_robot::required<T>(*this, name);
     }
 
     void readParameters()
     {
-        planning_frame_ = param<std::string>("planning_frame", "world");
-        camera_frame_ = param<std::string>("camera_frame", "wrist_camera_color_optical_frame");
-        const auto srdf = param<std::string>("robot_description_semantic", "");
-        motion_settings_.group = param<std::string>("arm_group", "arm");
+        const piper_robot::RobotProfile profile = piper_robot::readProfile(*this);
+        const piper_robot::Arm & arm = profile.arm(param<std::string>("arm"));
+        const piper_robot::Gripper & gripper = profile.gripper(arm.end_effector);
+        const piper_robot::Camera & camera = profile.camera(param<std::string>("camera.name"));
+        gripper_ = gripper.model;
+
+        planning_frame_ = profile.planning_frame;
+        camera_frame_ = camera.frame;
+        const auto srdf = param<std::string>("robot_description_semantic");
+        motion_settings_.group = arm.group;
         states_ = namedStates(srdf, motion_settings_.group);
         if (states_.empty())
         {
             throw std::invalid_argument(
                 "robot_description_semantic has no named states of the arm group");
         }
-        ready_state_ = param<std::string>("ready_state", "ready");
+        ready_state_ = arm.ready_state;
         if (!states_.contains(ready_state_))
         {
             throw std::invalid_argument(
                 std::format("ready_state '{}' is not in the SRDF", ready_state_));
         }
 
-        motion_settings_.tcp_link = param<std::string>("tcp_link", "tcp");
+        motion_settings_.tcp_link = arm.tcp_frame;
         motion_settings_.planning_frame = planning_frame_;
-        motion_settings_.velocity_scale = param<double>("motion.velocity_scale", 0.3);
-        motion_settings_.acceleration_scale = param<double>("motion.acceleration_scale", 0.3);
-        motion_settings_.planning_time_s = param<double>("motion.planning_time_s", 5.0);
-        motion_settings_.attempts = static_cast<int>(param<std::int64_t>("motion.attempts", 3));
-        motion_settings_.ik_timeout = msOf(param<double>("motion.ik_timeout_s", 1.0));
-        motion_settings_.service_wait = msOf(param<double>("motion.service_wait_s", 3.0));
-        motion_settings_.gripper_action =
-            param<std::string>("gripper.action", "/gripper_controller/gripper_cmd");
-        motion_settings_.gripper_joint = param<std::string>("gripper.joint", "joint7");
-        motion_settings_.gripper_timeout = msOf(param<double>("gripper.timeout_s", 15.0));
-        gripper_open_m_ = param<double>("gripper.open_m", 0.035);
-        gripper_closed_m_ = param<double>("gripper.closed_m", 0.0);
-        gripper_effort_ = param<double>("gripper.effort", 1.0);
-        held_min_m_ = param<double>("gripper.held_min_m", 0.002);
-        width_tolerance_m_ = param<double>("gripper.width_tolerance_m", 0.02);
-        touch_links_ = param<std::vector<std::string>>(
-            "gripper.touch_links", {"gripper_base", "link6", "link7", "link8"});
-        held_padding_m_ = param<double>("gripper.held_padding_m", 0.005);
+        motion_settings_.velocity_scale = param<double>("motion.velocity_scale");
+        motion_settings_.acceleration_scale = param<double>("motion.acceleration_scale");
+        motion_settings_.planning_time_s = param<double>("motion.planning_time_s");
+        motion_settings_.attempts = static_cast<int>(param<std::int64_t>("motion.attempts"));
+        motion_settings_.ik_timeout = msOf(param<double>("motion.ik_timeout_s"));
+        motion_settings_.service_wait = msOf(param<double>("motion.service_wait_s"));
+        motion_settings_.gripper_action = gripper.action;
+        motion_settings_.gripper_joint = gripper.joint;
+        motion_settings_.gripper_timeout = msOf(param<double>("gripper.timeout_s"));
+        gripper_effort_ = param<double>("gripper.effort");
+        held_min_width_m_ = param<double>("gripper.held_min_width_m");
+        width_tolerance_m_ = param<double>("gripper.width_tolerance_m");
+        touch_links_ = gripper.touch_links;
+        held_padding_m_ = param<double>("gripper.held_padding_m");
 
-        camera_settings_.colour_topic =
-            param<std::string>("camera.colour_topic", "/wrist_camera/color/image_raw");
-        camera_settings_.depth_topic =
-            param<std::string>("camera.depth_topic", "/wrist_camera/depth/image_raw");
-        camera_settings_.info_topic =
-            param<std::string>("camera.info_topic", "/wrist_camera/color/camera_info");
+        camera_settings_.colour_topic = camera.colour_topic;
+        camera_settings_.depth_topic = camera.depth_topic;
+        camera_settings_.info_topic = camera.info_topic;
         camera_settings_.planning_frame = planning_frame_;
-        camera_settings_.settle = msOf(param<double>("camera.settle_s", 0.5));
-        camera_settings_.timeout = msOf(param<double>("camera.timeout_s", 5.0));
-        camera_settings_.pair_window = msOf(param<double>("camera.pair_window_s", 0.05));
-        camera_settings_.tf_timeout = msOf(param<double>("camera.tf_timeout_s", 0.5));
+        camera_settings_.settle = msOf(param<double>("camera.settle_s"));
+        camera_settings_.timeout = msOf(param<double>("camera.timeout_s"));
+        camera_settings_.pair_window = msOf(param<double>("camera.pair_window_s"));
+        camera_settings_.tf_timeout = msOf(param<double>("camera.tf_timeout_s"));
 
-        table_centre_ = xyParam("table.centre_m", {0.3, 0.0});
-        table_size_ = xyParam("table.size_m", {0.8, 1.2});
-        table_thickness_m_ = param<double>("table.thickness_m", 0.05);
-        const auto top_z = param<double>("table.top_z_m", 0.0);
-        const Eigen::Vector2d work_centre = xyParam("workspace.centre_m", {0.3, 0.0});
-        const Eigen::Vector2d work_size = xyParam("workspace.size_m", {0.35, 0.6});
+        table_centre_ = xyParam("table.centre_m");
+        table_size_ = xyParam("table.size_m");
+        table_thickness_m_ = param<double>("table.thickness_m");
+        const auto top_z = param<double>("table.top_z_m");
+        const Eigen::Vector2d work_centre = xyParam("workspace.centre_m");
+        const Eigen::Vector2d work_size = xyParam("workspace.size_m");
         top_.center = Eigen::Vector3d(work_centre.x(), work_centre.y(), top_z);
         top_.forward = Eigen::Vector3d::UnitX();
         top_.lateral = Eigen::Vector3d::UnitY();
@@ -279,14 +281,12 @@ private:
         axes_.half_x_m = top_.half_width_m;
         axes_.half_y_m = top_.half_depth_m;
 
-        view_.hfov_rad = degToRad(param<double>("view.hfov_deg", 77.1));
-        view_.vfov_rad = degToRad(param<double>("view.vfov_deg", 61.7));
-        view_.image_margin = param<double>("view.image_margin", 0.05);
-        view_.occluded_bottom = param<double>("view.occluded_bottom", 0.0);
-        const auto names =
-            param<std::vector<std::string>>("view.names", {"full", "middle", "left", "right"});
-        const auto states = param<std::vector<std::string>>(
-            "view.states", {"ready", "ready", "view_left", "view_right"});
+        view_.hfov_rad = camera.hfov_rad;
+        view_.vfov_rad = camera.vfov_rad;
+        view_.image_margin = param<double>("view.image_margin");
+        view_.occluded_bottom = param<double>("view.occluded_bottom");
+        const auto names = param<std::vector<std::string>>("view.names");
+        const auto states = param<std::vector<std::string>>("view.states");
         if (names.size() != states.size())
         {
             throw std::invalid_argument("view.names and view.states differ in length");
@@ -310,86 +310,85 @@ private:
         }
         preferred_views_ = names;
 
-        segment_service_ = param<std::string>("perception.segment_service", "/segment_objects");
-        grasp_service_ = param<std::string>("perception.grasp_service", "/compute_grasps");
-        segment_timeout_ = msOf(param<double>("perception.segment_timeout_s", 60.0));
-        grasp_timeout_ = msOf(param<double>("perception.grasp_timeout_s", 60.0));
-        default_min_score_ = param<double>("perception.min_score", 0.5);
+        segment_service_ = param<std::string>("perception.segment_service");
+        grasp_service_ = param<std::string>("perception.grasp_service");
+        segment_timeout_ = msOf(param<double>("perception.segment_timeout_s"));
+        grasp_timeout_ = msOf(param<double>("perception.grasp_timeout_s"));
+        default_min_score_ = param<double>("perception.min_score");
 
-        min_points_ = static_cast<std::size_t>(param<std::int64_t>("cloud.min_points", 50));
-        cloud_.min_depth_m = param<double>("cloud.min_depth_m", 0.1);
-        cloud_.max_depth_m = param<double>("cloud.max_depth_m", 1.0);
-        cloud_.erode_px = static_cast<int>(param<std::int64_t>("cloud.erode_px", 2));
-        cloud_.depth_band_m = param<double>("cloud.depth_band_m", 0.1);
-        above_top_m_ = param<double>("cloud.above_top_m", 0.006);
-        cluster_gap_m_ = param<double>("cloud.cluster_gap_m", 0.02);
+        min_points_ = static_cast<std::size_t>(param<std::int64_t>("cloud.min_points"));
+        cloud_.min_depth_m = param<double>("cloud.min_depth_m");
+        cloud_.max_depth_m = param<double>("cloud.max_depth_m");
+        cloud_.erode_px = static_cast<int>(param<std::int64_t>("cloud.erode_px"));
+        cloud_.depth_band_m = param<double>("cloud.depth_band_m");
+        above_top_m_ = param<double>("cloud.above_top_m");
+        cluster_gap_m_ = param<double>("cloud.cluster_gap_m");
 
         auto & g = grasp_filter_;
-        g.max_approach_angle_rad = degToRad(param<double>("grasp.max_approach_angle_deg", 100.0));
-        g.top_max_angle_rad = degToRad(param<double>("grasp.top_max_angle_deg", 50.0));
-        g.max_closing_tilt_rad = degToRad(param<double>("grasp.max_closing_tilt_deg", 30.0));
-        g.pads.width_m = param<double>("grasp.pad_width_m", 0.02);
-        g.pads.length_m = param<double>("grasp.pad_length_m", 0.023);
-        g.pads.open_gap_m = 2.0 * gripper_open_m_;
-        g.pads.strips = static_cast<int>(param<std::int64_t>("grasp.contact_strips", 4));
-        g.finger_thickness_m = param<double>("grasp.finger_thickness_m", 0.008);
-        g.min_width_m = param<double>("grasp.min_width_m", 0.005);
-        g.max_width_m = param<double>("grasp.max_width_m", 0.065);
-        g.top_clearance_m = param<double>("grasp.top_clearance_m", 0.005);
-        g.min_depth_m = param<double>("grasp.min_depth_m", 0.01);
-        g.min_depth_share = param<double>("grasp.min_depth_share", 0.3);
-        g.max_depth_m = param<double>("grasp.max_depth_m", 0.06);
-        g.side_max_offset_share = param<double>("grasp.side_max_offset_share", 0.25);
-        g.upright_weight = param<double>("grasp.upright_weight", 0.5);
-        g.depth_weight = param<double>("grasp.depth_weight", 10.0);
-        g.side_depth_weight = param<double>("grasp.side_depth_weight", 40.0);
-        g.width_weight = param<double>("grasp.width_weight", 20.0);
-        g.contact_weight = param<double>("grasp.contact_weight", 50.0);
+        g.max_approach_angle_rad = degToRad(param<double>("grasp.max_approach_angle_deg"));
+        g.top_max_angle_rad = degToRad(param<double>("grasp.top_max_angle_deg"));
+        g.max_closing_tilt_rad = degToRad(param<double>("grasp.max_closing_tilt_deg"));
+        g.pads.width_m = gripper.pads.width_m;
+        g.pads.length_m = gripper.pads.length_m;
+        g.pads.open_gap_m = gripperModel().maxOpening();
+        g.pads.strips = static_cast<int>(param<std::int64_t>("grasp.contact_strips"));
+        g.finger_thickness_m = gripper.pads.thickness_m;
+        g.min_width_m = param<double>("grasp.min_width_m");
+        g.max_width_m = param<double>("grasp.max_width_m");
+        g.top_clearance_m = param<double>("grasp.top_clearance_m");
+        g.min_depth_m = param<double>("grasp.min_depth_m");
+        g.min_depth_share = param<double>("grasp.min_depth_share");
+        g.max_depth_m = param<double>("grasp.max_depth_m");
+        g.side_max_offset_share = param<double>("grasp.side_max_offset_share");
+        g.upright_weight = param<double>("grasp.upright_weight");
+        g.depth_weight = param<double>("grasp.depth_weight");
+        g.side_depth_weight = param<double>("grasp.side_depth_weight");
+        g.width_weight = param<double>("grasp.width_weight");
+        g.contact_weight = param<double>("grasp.contact_weight");
 
-        pregrasp_m_ = param<double>("pick.pregrasp_m", 0.06);
-        lift_m_ = param<double>("pick.lift_m", 0.06);
-        max_candidates_ = static_cast<std::size_t>(param<std::int64_t>("pick.max_candidates", 15));
-        shown_grasps_ =
-            static_cast<std::size_t>(param<std::int64_t>("visualization.max_grasps", 20));
-        pick_attempts_ = static_cast<int>(param<std::int64_t>("pick.attempts", 3));
+        pregrasp_m_ = param<double>("pick.pregrasp_m");
+        lift_m_ = param<double>("pick.lift_m");
+        max_candidates_ = static_cast<std::size_t>(param<std::int64_t>("pick.max_candidates"));
+        shown_grasps_ = static_cast<std::size_t>(param<std::int64_t>("visualization.max_grasps"));
+        pick_attempts_ = static_cast<int>(param<std::int64_t>("pick.attempts"));
 
-        release_height_m_ = param<double>("place.release_height_m", 0.01);
-        place_approach_m_ = param<double>("place.approach_m", 0.06);
-        clear_above_m_ = param<double>("place.clear_above_m", 0.05);
-        place_tolerance_m_ = param<double>("place.tolerance_m", 0.05);
-        free_.free_radius_m = param<double>("place.free_radius_m", 0.06);
-        free_.grid_step_m = param<double>("place.grid_step_m", 0.01);
-        free_.near_weight = param<double>("place.near_weight", 0.5);
-        free_.max_reach_m = param<double>("place.max_reach_m", 0.33);
-        free_.min_camera_distance_m = param<double>("place.min_camera_distance_m", 0.2);
-        free_.wrist_above_m = param<double>("place.wrist_above_m", 0.25);
-        free_.wrist_radius_m = param<double>("place.wrist_radius_m", 0.08);
+        release_height_m_ = param<double>("place.release_height_m");
+        place_approach_m_ = param<double>("place.approach_m");
+        clear_above_m_ = param<double>("place.clear_above_m");
+        place_tolerance_m_ = param<double>("place.tolerance_m");
+        free_.free_radius_m = param<double>("place.free_radius_m");
+        free_.grid_step_m = param<double>("place.grid_step_m");
+        free_.near_weight = param<double>("place.near_weight");
+        free_.max_reach_m = param<double>("place.max_reach_m");
+        free_.min_camera_distance_m = param<double>("place.min_camera_distance_m");
+        free_.wrist_above_m = param<double>("place.wrist_above_m");
+        free_.wrist_radius_m = param<double>("place.wrist_radius_m");
         free_.min_depth_m = cloud_.min_depth_m;
         free_.max_depth_m = cloud_.max_depth_m;
 
-        const auto task_file = param<std::string>("task.file", "");
+        const auto task_file = param<std::string>("task.file");
         auto & t = stage_settings_;
-        t.scene_node = param<std::string>("task.scene_node", "/task_scene");
+        t.scene_node = param<std::string>("task.scene_node");
         t.touch_links = touch_links_;
-        t.closed_m = gripper_closed_m_;
+        t.closed_m = gripperModel().closedJoint();
         t.effort = gripper_effort_;
-        t.held_min_m = param<double>("task.held_min_m", 0.0003);
-        t.squeeze_m = param<double>("task.squeeze_m", 0.003);
+        t.held_min_m = param<double>("task.held_min_m");
+        t.squeeze_m = param<double>("task.squeeze_m");
         t.pregrasp_m = pregrasp_m_;
         t.lift_m = lift_m_;
-        t.insert_velocity_scale = param<double>("task.insert_velocity_scale", 0.1);
-        t.turn_velocity_scale = param<double>("task.turn_velocity_scale", 0.6);
-        t.max_turn_step_rad = degToRad(param<double>("task.max_turn_step_deg", 90.0));
-        t.wrist_joint = param<std::string>("task.wrist_joint", "joint6");
-        t.wrist_margin_rad = param<double>("task.wrist_margin_rad", 0.15);
-        t.scene_settle = msOf(param<double>("task.scene_settle_s", 0.3));
-        t.screw_step_rad = degToRad(param<double>("task.screw_step_deg", 45.0));
-        t.screw_preload_m = param<double>("task.screw_preload_m", 0.0005);
-        t.screw_seated_m = param<double>("task.screw_seated_m", 0.0005);
-        t.screw_search_turns = param<double>("task.screw_search_turns", 1.5);
-        t.settle = msOf(param<double>("task.settle_s", 1.0));
-        t.goal_tolerance_m = param<double>("task.goal_tolerance_m", 0.003);
-        t.goal_tolerance_rad = degToRad(param<double>("task.goal_tolerance_deg", 20.0));
+        t.insert_velocity_scale = param<double>("task.insert_velocity_scale");
+        t.turn_velocity_scale = param<double>("task.turn_velocity_scale");
+        t.max_turn_step_rad = degToRad(param<double>("task.max_turn_step_deg"));
+        t.wrist_joint = arm.wrist_turn_joint;
+        t.wrist_margin_rad = param<double>("task.wrist_margin_rad");
+        t.scene_settle = msOf(param<double>("task.scene_settle_s"));
+        t.screw_step_rad = degToRad(param<double>("task.screw_step_deg"));
+        t.screw_preload_m = param<double>("task.screw_preload_m");
+        t.screw_seated_m = param<double>("task.screw_seated_m");
+        t.screw_search_turns = param<double>("task.screw_search_turns");
+        t.settle = msOf(param<double>("task.settle_s"));
+        t.goal_tolerance_m = param<double>("task.goal_tolerance_m");
+        t.goal_tolerance_rad = degToRad(param<double>("task.goal_tolerance_deg"));
         t.service_timeout = motion_settings_.service_wait;
         if (!task_file.empty())
         {
@@ -404,9 +403,18 @@ private:
         }
     }
 
-    Eigen::Vector2d xyParam(const std::string & name, const std::vector<double> & fallback)
+    const piper_robot::GripperModel & gripperModel() const
     {
-        const auto value = param<std::vector<double>>(name, fallback);
+        if (!gripper_)
+        {
+            throw std::logic_error("the gripper model is used before the parameters are read");
+        }
+        return *gripper_;
+    }
+
+    Eigen::Vector2d xyParam(const std::string & name)
+    {
+        const auto value = param<std::vector<double>>(name);
         if (value.size() != 2)
         {
             throw std::invalid_argument(std::format("{} is [x, y], metres", name));
@@ -964,7 +972,7 @@ private:
     bool holding()
     {
         const auto travel = motion_->fingerTravel();
-        return travel && *travel > held_min_m_;
+        return travel && gripperModel().opening(*travel) > held_min_width_m_;
     }
 
     Status runPick(
@@ -1112,7 +1120,7 @@ private:
                 result.grasp.width_m = static_cast<float>(candidate.width_m);
                 result.grasp.object_width_m = static_cast<float>(candidate.object_width_m);
                 result.grasp.score = static_cast<float>(candidate.score);
-                result.finger_width_m = 2.0 * *grasped;
+                result.finger_width_m = gripperModel().opening(*grasped);
                 phase("retreating");
                 return moveTo(ready_state_);
             }
@@ -1138,7 +1146,8 @@ private:
         const std::function<void(const char *)> & phase)
     {
         phase("moving_above");
-        if (const auto opened = motion_->gripper(gripper_open_m_, gripper_effort_); !opened)
+        if (const auto opened = motion_->gripper(gripperModel().openJoint(), gripper_effort_);
+            !opened)
         {
             return std::unexpected(opened.error());
         }
@@ -1157,17 +1166,18 @@ private:
             return std::unexpected(down.error());
         }
         phase("closing");
-        const auto finger = motion_->gripper(gripper_closed_m_, gripper_effort_);
+        const auto finger = motion_->gripper(gripperModel().closedJoint(), gripper_effort_);
         if (!finger)
         {
             return std::unexpected(finger.error());
         }
-        const double opening_m = 2.0 * *finger;
-        if (*finger <= held_min_m_
+        const double opening_m = gripperModel().opening(*finger);
+        if (opening_m <= held_min_width_m_
             || std::abs(opening_m - candidate.object_width_m) > width_tolerance_m_)
         {
             warnIfFailed(
-                motion_->gripper(gripper_open_m_, gripper_effort_), "Opening after a miss");
+                motion_->gripper(gripperModel().openJoint(), gripper_effort_),
+                "Opening after a miss");
             warnIfFailed(motion_->linear(backOff(tcp, pregrasp_m_)), "Backing off after a miss");
             return std::unexpected(
                 std::format(
@@ -1204,16 +1214,17 @@ private:
             return std::unexpected(lifted.error());
         }
         const auto still = motion_->fingerTravel();
-        if (!still || *still <= held_min_m_)
+        if (!still || gripperModel().opening(*still) <= held_min_width_m_)
         {
             detachHeld();
             warnIfFailed(
-                motion_->gripper(gripper_open_m_, gripper_effort_), "Opening after a slip");
+                motion_->gripper(gripperModel().openJoint(), gripper_effort_),
+                "Opening after a slip");
             return std::unexpected(
                 still
                     ? std::format(
                           "the object slipped out while lifting (the fingers closed to {:.1f} mm)",
-                          2000.0 * *still)
+                          1000.0 * gripperModel().opening(*still))
                     : std::string("no current finger position after the lift"));
         }
         return *finger;
@@ -1464,7 +1475,8 @@ private:
                 continue;
             }
             phase("releasing");
-            if (const auto opened = motion_->gripper(gripper_open_m_, gripper_effort_); !opened)
+            if (const auto opened = motion_->gripper(gripperModel().openJoint(), gripper_effort_);
+                !opened)
             {
                 result.arm_stuck = true;
                 return std::unexpected(opened.error());
@@ -1588,10 +1600,10 @@ private:
     std::string ready_state_;
     MotionSettings motion_settings_;
     CameraSettings camera_settings_;
-    double gripper_open_m_{0.035};
-    double gripper_closed_m_{0.0};
-    double gripper_effort_{1.0};
-    double held_min_m_{0.002};
+    // The gripper's opening against its joint; set once, from the profile, before any skill runs.
+    std::optional<piper_robot::GripperModel> gripper_;
+    double gripper_effort_{0.0};
+    double held_min_width_m_{0.0};
     double width_tolerance_m_{0.02};
     std::vector<std::string> touch_links_;
     double held_padding_m_{0.005};

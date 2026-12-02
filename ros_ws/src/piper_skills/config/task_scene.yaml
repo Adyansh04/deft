@@ -9,8 +9,8 @@
     poses_topic: "/sim/objects"
     # MoveIt's planning frame; poses in any other frame are ignored.
     planning_frame: "world"
-    # A held part is attached to this link and may touch these, the gripper's (as skills.yaml's
-    # gripper.touch_links).
+    # A held part is attached to this link and may touch these, the gripper's (as the robot's
+    # profile, robot.yaml: the arm's tcp_frame and the gripper's touch_links).
     tcp_link: "tcp"
     touch_links: [gripper_base, link6, link7, link8]
     # A part is moved in the scene once its pose changed by more than 0.1 mm or 0.002 rad: a

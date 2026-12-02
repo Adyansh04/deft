@@ -76,7 +76,7 @@ struct StageSettings
      * @brief The joint that turns the TCP about its z, and how far from its limits a screw stops
      * to regrasp, radians.
      */
-    std::string wrist_joint{"joint6"};
+    std::string wrist_joint;
     double wrist_margin_rad{0.15};
 
     /**

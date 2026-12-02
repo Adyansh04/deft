@@ -20,6 +20,7 @@ From the motors up:
 | CAN | `piper_driver` | The Piper's protocol V2 over SocketCAN, without ROS |
 | Control | `piper_hardware`, `piper_controllers`, `piper_bringup` | `ros2_control`: the hardware system, a joint trajectory controller, a gripper controller and a trained reach policy (ONNX) at 200 Hz |
 | Description | `piper_description`, `piper_moveit_config` | The URDF with the wrist camera, MoveIt's groups, pick_ik, OMPL, Pilz, Servo |
+| Robot profile | `piper_robot` | The robot as nodes see it: arms, grippers (opening against the joint) and cameras read from the robot's `robot.yaml`, parameters without defaults in code |
 | Perception | `piper_perception` | SAM 3.1 segmentation (TensorRT, C++) and GraspGenX grasps (a Python server behind a C++ service) |
 | Skills | `piper_skills` | Named poses, views, find, pick, place, place target: one action or service each |
 | Missions | `piper_bt` | Behaviour trees over the skills, run through `run_tree`; Groot2 edits and watches them |

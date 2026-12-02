@@ -27,11 +27,12 @@ namespace piper_skills
 struct MotionSettings
 {
     /**
-     * @brief MoveIt's planning group, the link whose pose the skills set and the planning frame.
+     * @brief MoveIt's planning group, the link whose pose the skills set and the planning frame,
+     * from the robot's profile.
      */
-    std::string group{"arm"};
-    std::string tcp_link{"tcp"};
-    std::string planning_frame{"world"};
+    std::string group;
+    std::string tcp_link;
+    std::string planning_frame;
 
     /**
      * @brief Default speed and acceleration scaling of the arm's moves, 0 to 1.
@@ -46,10 +47,11 @@ struct MotionSettings
     int attempts{3};
 
     /**
-     * @brief The gripper controller's action, and the finger joint it reports.
+     * @brief The gripper controller's action, and the joint it commands and reports, from the
+     * robot's profile.
      */
-    std::string gripper_action{"/gripper_controller/gripper_cmd"};
-    std::string gripper_joint{"joint7"};
+    std::string gripper_action;
+    std::string gripper_joint;
 
     /**
      * @brief Longest waits: for a gripper move, an IK answer, a service to appear.

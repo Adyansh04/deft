@@ -76,6 +76,11 @@ Then stream with the ROS 2 topic subscriber, or open a bag with `-d <bag>/<file>
 
 ## Parameters
 
+- `config/robot.yaml`: the Piper's profile, the facts several nodes need (its arm's group, frames,
+  joints and states; the gripper's action, joint, opening table and pads; the wrist camera's frame,
+  topics and fields of view); `piper_robot`'s README lists the keys.
+- `config/overrides/<node>.yaml`: the Piper's values for one node (`piper_skills.yaml`: reach,
+  views, table and workspace, finger widths), loaded after that node's own file.
 - `config/controllers.yaml`: the controller_manager's 200 Hz loop, the joint trajectory controller
   (goal time, stopped velocity) and the gripper controller (goal tolerance, stall detection).
 - `config/record/*.yaml`: the recording profiles above.
@@ -83,5 +88,10 @@ Then stream with the ROS 2 topic subscriber, or open a bag with `-d <bag>/<file>
 
 ## Tests
 
-None of its own: the package holds launch files and configuration, and the packages it starts
-carry the tests.
+```bash
+./scripts/manage.sh test piper_bringup
+```
+
+`test/test_robot_profile.py` checks the profile against the files it repeats: every arm's joints,
+frames, group, states and controller, and every gripper's joint limits, touch links, group and
+controller, against the URDF (from the xacro), the SRDF and `controllers.yaml`.
