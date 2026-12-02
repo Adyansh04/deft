@@ -1,0 +1,512 @@
+#include <gtest/gtest.h>
+
+#include <Eigen/Core>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstdlib>
+#include <functional>
+#include <new>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <kdl/chain.hpp>
+#include <kdl/chainfksolverpos_recursive.hpp>
+#include <kdl/chainjnttojacsolver.hpp>
+#include <kdl/frames.hpp>
+#include <kdl/jacobian.hpp>
+#include <kdl/jntarray.hpp>
+#include <kdl/tree.hpp>
+#include <kdl_parser/kdl_parser.hpp>
+
+#include "deft_controllers/guarded_motion.hpp"
+#include "deft_estimation/wrench_estimator.hpp"
+
+// Counts heap allocations while `counting` is set, so a test can show that the real-time calls
+// allocate nothing.
+namespace
+{
+std::atomic<bool> counting{false};
+std::atomic<int> allocations{0};
+
+void * allocate(std::size_t size)
+{
+    if (counting.load())
+    {
+        allocations.fetch_add(1);
+    }
+    if (void * memory = std::malloc(size == 0 ? 1 : size))
+    {
+        return memory;
+    }
+    throw std::bad_alloc();
+}
+}  // namespace
+
+void * operator new(std::size_t size)
+{
+    return allocate(size);
+}
+
+void * operator new[](std::size_t size)
+{
+    return allocate(size);
+}
+
+void operator delete(void * memory) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete[](void * memory) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete(void * memory, std::size_t) noexcept
+{
+    std::free(memory);
+}
+
+void operator delete[](void * memory, std::size_t) noexcept
+{
+    std::free(memory);
+}
+
+namespace
+{
+
+using deft_controllers::GuardCondition;
+using deft_controllers::GuardedMotion;
+using deft_controllers::GuardedMotionLimits;
+using deft_controllers::GuardedOutcome;
+using deft_controllers::GuardedResult;
+using deft_controllers::GuardSignal;
+
+std::string inertial(double mass_kg, double com_z_m)
+{
+    return "<inertial><origin xyz=\"0 0 " + std::to_string(com_z_m) + "\"/><mass value=\"" +
+           std::to_string(mass_kg) +
+           "\"/><inertia ixx=\"1e-3\" ixy=\"0\" ixz=\"0\" iyy=\"1e-3\" iyz=\"0\" izz=\"1e-3\"/>"
+           "</inertial>";
+}
+
+std::string joint(
+    const std::string & name,
+    const std::string & parent,
+    const std::string & child,
+    double z_m,
+    const char * axis,
+    double limit_rad)
+{
+    return "<joint name=\"" + name + "\" type=\"revolute\"><parent link=\"" + parent
+           + "\"/><child link=\"" + child + "\"/><origin xyz=\"0 0 " + std::to_string(z_m)
+           + "\"/><axis xyz=\"" + axis + "\"/><limit lower=\"" + std::to_string(-limit_rad)
+           + "\" upper=\"" + std::to_string(limit_rad)
+           + "\" effort=\"50\" velocity=\"2\"/></joint>";
+}
+
+// An elbow arm with a wrist, its links carrying mass so the gravity model matters; `redundant`
+// adds a joint about the upper arm's axis, as a 7-DoF arm has.
+std::string arm(bool redundant = false, double base_limit_rad = 3.0)
+{
+    std::string urdf = "<robot name=\"arm\"><link name=\"base\"/>";
+    const std::vector<std::pair<std::string, std::string>> links =
+        redundant
+            ? std::vector<std::pair<
+                  std::string,
+                  std::
+                      string>>{{"l1", inertial(1.0, 0.05)}, {"l2", inertial(1.0, 0.07)}, {"l2b", inertial(0.5, 0.07)}, {"l3", inertial(1.0, 0.15)}, {"l4", inertial(0.5, 0.02)}, {"l5", inertial(0.5, 0.02)}, {"l6", inertial(0.3, 0.02)}}
+            : std::vector<std::pair<std::string, std::string>>{
+                  {"l1", inertial(1.0, 0.05)},
+                  {"l2", inertial(1.0, 0.15)},
+                  {"l3", inertial(1.0, 0.15)},
+                  {"l4", inertial(0.5, 0.02)},
+                  {"l5", inertial(0.5, 0.02)},
+                  {"l6", inertial(0.3, 0.02)}};
+    for (const auto & [name, body] : links)
+    {
+        urdf += "<link name=\"" + name + "\">" + body + "</link>";
+    }
+    urdf += "<link name=\"tool\"/>";
+    urdf += joint("j1", "base", "l1", 0.1, "0 0 1", base_limit_rad);
+    urdf += joint("j2", "l1", "l2", 0.1, "0 1 0", 3.0);
+    if (redundant)
+    {
+        urdf += joint("j2b", "l2", "l2b", 0.15, "0 0 1", 3.0);
+        urdf += joint("j3", "l2b", "l3", 0.15, "0 1 0", 3.0);
+    }
+    else
+    {
+        urdf += joint("j3", "l2", "l3", 0.3, "0 1 0", 3.0);
+    }
+    urdf += joint("j4", "l3", "l4", 0.3, "0 0 1", 3.0);
+    urdf += joint("j5", "l4", "l5", 0.05, "0 1 0", 3.0);
+    urdf += joint("j6", "l5", "l6", 0.05, "0 0 1", 3.0);
+    urdf +=
+        "<joint name=\"tip\" type=\"fixed\"><parent link=\"l6\"/><child link=\"tool\"/>"
+        "<origin xyz=\"0 0 0.1\"/></joint></robot>";
+    return urdf;
+}
+
+const std::vector<double> kStart6{0.1, 0.6, 1.2, 0.1, 0.8, 0.0};
+const std::vector<double> kStart7{0.1, 0.6, 0.2, 1.2, 0.1, 0.8, 0.0};
+const Eigen::Vector3d kDown(0.0, 0.0, -1.0);
+
+GuardedMotionLimits limits()
+{
+    GuardedMotionLimits out;
+    out.cycle_s = 0.002;
+    out.default_speed_m_s = 0.01;
+    out.max_speed_m_s = 0.05;
+    out.max_acceleration_m_s2 = 0.5;
+    out.max_jerk_m_s3 = 10.0;
+    out.max_joint_velocity_rad_s = 1.0;
+    out.tare_s = 0.02;
+    out.min_elapsed_s = 0.05;
+    out.filter_cutoff_hz = 50.0;
+    out.debounce_cycles = 2;
+    return out;
+}
+
+// Plays the arm: it follows each command exactly, and its joints report gravity plus the torque
+// of the force the tool exerts, from `pushing` (base frame, N) at the tool's position.
+struct Rig
+{
+    explicit Rig(
+        const std::string & urdf,
+        std::vector<double> start,
+        const GuardedMotionLimits & tuning = limits())
+        : motion(urdf, "base", "tool", tuning)
+        , model(*deft_estimation::WrenchEstimator::fromUrdf(urdf, "base", "tool"))
+        , q(std::move(start))
+        , tau(q.size(), 0.0)
+        , q_kdl(static_cast<unsigned int>(q.size()))
+        , jac(static_cast<unsigned int>(q.size()))
+    {
+        KDL::Tree tree;
+        kdl_parser::treeFromString(urdf, tree);
+        tree.getChain("base", "tool", chain);
+        fk.emplace(chain);
+        jacobian.emplace(chain);
+        motion.hold(q);
+    }
+
+    KDL::Frame tool()
+    {
+        for (std::size_t i = 0; i < q.size(); ++i)
+        {
+            q_kdl(static_cast<unsigned int>(i)) = q[i];
+        }
+        KDL::Frame out;
+        fk->JntToCart(q_kdl, out);
+        return out;
+    }
+
+    void step()
+    {
+        const KDL::Frame now = tool();
+        jacobian->JntToJac(q_kdl, jac);
+        const Eigen::Vector3d force = pushing ? pushing(now) : Eigen::Vector3d::Zero();
+        const auto gravity = model.gravityTorque(q);
+        for (std::size_t i = 0; i < q.size(); ++i)
+        {
+            const auto col = static_cast<Eigen::Index>(i);
+            tau[i] = gravity(col) + bias_nm[i] + jac.data.col(col).head<3>().dot(force);
+        }
+        const auto command = motion.step(q, tau);
+        q.assign(command.begin(), command.end());
+    }
+
+    std::optional<GuardedResult> run(int max_steps = 20000)
+    {
+        for (int i = 0; i < max_steps; ++i)
+        {
+            step();
+            if (auto result = motion.takeResult())
+            {
+                return result;
+            }
+        }
+        return std::nullopt;
+    }
+
+    GuardedMotion motion;
+    deft_estimation::WrenchEstimator model;
+    std::vector<double> q;
+    std::vector<double> tau;
+    std::array<double, 8> bias_nm{};
+    std::function<Eigen::Vector3d(const KDL::Frame &)> pushing;
+    KDL::Chain chain;
+    std::optional<KDL::ChainFkSolverPos_recursive> fk;
+    std::optional<KDL::ChainJntToJacSolver> jacobian;
+    KDL::JntArray q_kdl;
+    KDL::Jacobian jac;
+};
+
+Eigen::Vector3d position(const KDL::Frame & frame)
+{
+    return {frame.p.x(), frame.p.y(), frame.p.z()};
+}
+
+// A stiff wall across the line `depth_m` ahead of `from`: the tool presses into it along `along`.
+std::function<Eigen::Vector3d(const KDL::Frame &)> wall(
+    const Eigen::Vector3d & from, const Eigen::Vector3d & along, double depth_m, double n_per_m)
+{
+    return [=](const KDL::Frame & tool) {
+        const double inside = (position(tool) - from).dot(along) - depth_m;
+        return Eigen::Vector3d(along * n_per_m * std::max(0.0, inside));
+    };
+}
+
+const std::array<GuardCondition, 1> kPushAbove5N{
+    GuardCondition{.signal = GuardSignal::kForceAgainstMotion, .below = false, .threshold = 5.0}};
+
+TEST(GuardedMotion, MovesAlongTheLineAndHolds)
+{
+    Rig rig(arm(), kStart6);
+    const KDL::Frame before = rig.tool();
+    ASSERT_FALSE(rig.motion.start(kDown, 0.02, 0.01, {}, false).has_value());
+    EXPECT_TRUE(rig.motion.busy());
+
+    double fastest_m_s = 0.0;
+    Eigen::Vector3d last = position(before);
+    std::optional<GuardedResult> result;
+    for (int i = 0; i < 20000 && !result; ++i)
+    {
+        rig.step();
+        const Eigen::Vector3d now = position(rig.tool());
+        fastest_m_s = std::max(fastest_m_s, (now - last).norm() / 0.002);
+        last = now;
+        result = rig.motion.takeResult();
+    }
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kReached);
+    EXPECT_EQ(result->condition, -1);
+    EXPECT_NEAR(result->travelled_m, 0.02, 1e-9);
+    EXPECT_FALSE(rig.motion.busy());
+
+    const KDL::Frame after = rig.tool();
+    const Eigen::Vector3d moved = position(after) - position(before);
+    EXPECT_NEAR(moved.dot(kDown), 0.02, 2e-4);                        // m along the line
+    EXPECT_LT((moved - kDown * moved.dot(kDown)).norm(), 2e-4);       // m off it
+    EXPECT_LT((before.M.Inverse() * after.M).GetRot().Norm(), 2e-3);  // rad of turn
+    EXPECT_LT(fastest_m_s, 0.0105);
+
+    // Held: more steps change nothing.
+    const std::vector<double> held = rig.q;
+    for (int i = 0; i < 100; ++i)
+    {
+        rig.step();
+    }
+    EXPECT_EQ(rig.q, held);
+}
+
+TEST(GuardedMotion, StopsSoonAfterTheForceCrossesTheThreshold)
+{
+    Rig rig(arm(), kStart6);
+    const Eigen::Vector3d from = position(rig.tool());
+    // 5000 N/m: the force reaches 5 N one millimetre into the wall, 10 mm down the line.
+    rig.pushing = wall(from, kDown, 0.01, 5000.0);
+    ASSERT_FALSE(rig.motion.start(kDown, 0.05, 0.01, kPushAbove5N, false).has_value());
+    const auto result = rig.run();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kStopped);
+    EXPECT_EQ(result->condition, 0);
+    // It came to rest within a millimetre past the crossing, at 10 mm/s under the caps.
+    EXPECT_GT(result->travelled_m, 0.011);
+    EXPECT_LT(result->travelled_m, 0.012);
+    EXPECT_GT(result->wrench.head<3>().dot(kDown), 5.0);
+}
+
+TEST(GuardedMotion, TareRemovesATorqueBias)
+{
+    Rig rig(arm(), kStart6);
+    // 5 N m on the shoulder: without the tare it alone reads as more than 3 N at the tool.
+    rig.bias_nm[1] = 5.0;
+    std::vector<double> biased(rig.model.joints());
+    const auto gravity = rig.model.gravityTorque(rig.q);
+    for (std::size_t i = 0; i < biased.size(); ++i)
+    {
+        biased[i] = gravity(static_cast<Eigen::Index>(i)) + rig.bias_nm[i];
+    }
+    ASSERT_GT(rig.model.wrench(rig.q, biased).head<3>().norm(), 3.0);
+    const std::array<GuardCondition, 1> any_force{
+        GuardCondition{.signal = GuardSignal::kForceNorm, .below = false, .threshold = 3.0}};
+    ASSERT_FALSE(rig.motion.start(kDown, 0.01, 0.01, any_force, false).has_value());
+    const auto result = rig.run();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kReached);
+}
+
+TEST(GuardedMotion, KeepsTheTareToStopWhenContactIsLost)
+{
+    Rig rig(arm(), kStart6);
+    const Eigen::Vector3d from = position(rig.tool());
+    rig.pushing = wall(from, kDown, 0.005, 5000.0);
+    // No earlier bias: keep_tare is refused.
+    EXPECT_TRUE(rig.motion.start(kDown, 0.05, 0.01, kPushAbove5N, true).has_value());
+    ASSERT_FALSE(rig.motion.start(kDown, 0.05, 0.01, kPushAbove5N, false).has_value());
+    ASSERT_EQ(rig.run()->outcome, GuardedOutcome::kStopped);
+
+    // Back off on the same bias until the force is gone.
+    const std::array<GuardCondition, 1> released{
+        GuardCondition{.signal = GuardSignal::kForceNorm, .below = true, .threshold = 1.0}};
+    ASSERT_FALSE(rig.motion.start(-kDown, 0.05, 0.01, released, true).has_value());
+    const auto result = rig.run();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kStopped);
+    EXPECT_LT(result->travelled_m, 0.003);
+}
+
+TEST(GuardedMotion, CancelBringsTheToolToRest)
+{
+    Rig rig(arm(), kStart6);
+    ASSERT_FALSE(rig.motion.start(kDown, 0.05, 0.01, {}, false).has_value());
+    for (int i = 0; i < 300; ++i)
+    {
+        rig.step();
+    }
+    rig.motion.cancel();
+    const auto result = rig.run();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kCanceled);
+    EXPECT_GT(result->travelled_m, 0.0);
+    EXPECT_LT(result->travelled_m, 0.01);
+}
+
+TEST(GuardedMotion, FaultsOnABadReadingAndHolds)
+{
+    Rig rig(arm(), kStart6);
+    ASSERT_FALSE(rig.motion.start(kDown, 0.05, 0.01, {}, false).has_value());
+    for (int i = 0; i < 100; ++i)
+    {
+        rig.step();
+    }
+    const std::vector<double> before = rig.q;
+    std::vector<double> torques = rig.tau;
+    torques[2] = std::nan("");
+    const auto command = rig.motion.step(rig.q, torques);
+    EXPECT_EQ(std::vector<double>(command.begin(), command.end()), before);
+    const auto result = rig.motion.takeResult();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kFaulted);
+    EXPECT_FALSE(rig.motion.busy());
+}
+
+TEST(GuardedMotion, FaultsWhenTheArmDoesNotFollow)
+{
+    auto tuning = limits();
+    tuning.max_tracking_error_rad = 0.002;
+    GuardedMotion motion(arm(), "base", "tool", tuning);
+    motion.hold(kStart6);
+    ASSERT_FALSE(motion.start(kDown, 0.05, 0.01, {}, false).has_value());
+    const std::vector<double> torques(6, 0.0);
+    std::optional<GuardedResult> result;
+    for (int i = 0; i < 5000 && !result; ++i)
+    {
+        (void)motion.step(kStart6, torques);  // the arm stays put
+        result = motion.takeResult();
+    }
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kFaulted);
+}
+
+TEST(GuardedMotion, FaultsBeforeAJointLeavesItsLimits)
+{
+    // The base joint may turn 0.15 rad from 0.1: a sideways move needs more.
+    Rig rig(arm(false, 0.15), kStart6);
+    ASSERT_FALSE(rig.motion.start({0.0, 1.0, 0.0}, 0.2, 0.05, {}, false).has_value());
+    const auto result = rig.run();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kFaulted);
+    EXPECT_LE(rig.q[0], 0.15 - 0.02 + 1e-9);
+    EXPECT_GE(rig.q[0], -0.15 + 0.02 - 1e-9);
+}
+
+TEST(GuardedMotion, RefusesBadGoals)
+{
+    Rig rig(arm(), kStart6);
+    EXPECT_TRUE(rig.motion.start(Eigen::Vector3d::Zero(), 0.01, 0.0, {}, false).has_value());
+    EXPECT_TRUE(rig.motion.start(kDown, -0.01, 0.0, {}, false).has_value());
+    EXPECT_TRUE(rig.motion.start(kDown, 0.01, std::nan(""), {}, false).has_value());
+    const std::vector<GuardCondition> many(9, kPushAbove5N[0]);
+    EXPECT_TRUE(rig.motion.start(kDown, 0.01, 0.0, many, false).has_value());
+    ASSERT_FALSE(rig.motion.start(kDown, 0.01, 0.0, {}, false).has_value());
+    EXPECT_TRUE(rig.motion.start(kDown, 0.01, 0.0, {}, false).has_value());  // busy
+}
+
+TEST(GuardedMotion, RedundantArmFollowsTheLineNearItsStart)
+{
+    Rig rig(arm(true), kStart7);
+    const KDL::Frame before = rig.tool();
+    ASSERT_FALSE(rig.motion.start(kDown, 0.03, 0.02, {}, false).has_value());
+    const auto result = rig.run();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kReached);
+    const Eigen::Vector3d moved = position(rig.tool()) - position(before);
+    EXPECT_NEAR(moved.dot(kDown), 0.03, 3e-4);
+    EXPECT_LT(std::abs(rig.q[2] - kStart7[2]), 0.05);  // rad: the spare joint stays near
+}
+
+TEST(GuardedMotion, RealTimeCallsAllocateNothing)
+{
+    Rig rig(arm(true), kStart7);
+    const Eigen::Vector3d from = position(rig.tool());
+    rig.pushing = wall(from, kDown, 0.005, 5000.0);
+    std::vector<double> command(rig.q.size());
+
+    // The counter sees an allocation made while it counts.
+    counting = true;
+    allocations = 0;
+    std::vector<double> probe(64, 1.0);
+    counting = false;
+    volatile double read = probe.back();
+    (void)read;
+    ASSERT_GT(allocations.load(), 0);
+
+    counting = true;
+    allocations = 0;
+    const bool refused = rig.motion.start(kDown, 0.05, 0.01, kPushAbove5N, false).has_value();
+    counting = false;
+    ASSERT_FALSE(refused);
+    std::optional<GuardedResult> result;
+    for (int i = 0; i < 20000 && !result; ++i)
+    {
+        // Only the motion's own calls are counted, not the rig playing the arm.
+        const KDL::Frame now = rig.tool();
+        rig.jacobian->JntToJac(rig.q_kdl, rig.jac);
+        const Eigen::Vector3d force = rig.pushing(now);
+        const auto gravity = rig.model.gravityTorque(rig.q);
+        for (std::size_t j = 0; j < rig.q.size(); ++j)
+        {
+            const auto col = static_cast<Eigen::Index>(j);
+            rig.tau[j] = gravity(col) + rig.jac.data.col(col).head<3>().dot(force);
+        }
+        counting = true;
+        const auto out = rig.motion.step(rig.q, rig.tau);
+        std::copy(out.begin(), out.end(), command.begin());
+        result = rig.motion.takeResult();
+        counting = false;
+        std::copy(command.begin(), command.end(), rig.q.begin());
+    }
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kStopped);
+    EXPECT_EQ(allocations.load(), 0);
+}
+
+TEST(GuardedMotion, RejectsABadModelOrTuning)
+{
+    EXPECT_THROW(GuardedMotion(arm(), "base", "nowhere", limits()), std::invalid_argument);
+    auto tuning = limits();
+    tuning.max_speed_m_s = 0.0;
+    EXPECT_THROW(GuardedMotion(arm(), "base", "tool", tuning), std::invalid_argument);
+}
+
+}  // namespace
