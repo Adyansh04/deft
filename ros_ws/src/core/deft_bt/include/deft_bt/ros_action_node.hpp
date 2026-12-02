@@ -351,7 +351,7 @@ private:
 
 /**
  * @class SkillActionNode
- * @brief A leaf for an action whose result carries `success` and `message`, as every piper
+ * @brief A leaf for an action whose result carries `success` and `message`, as every deft
  * skill server's does.
  * @details A goal that did not succeed, or a result with `success` false, fails the leaf with the
  * server's message; a derived leaf only fills the goal and, if it has outputs, writes them in

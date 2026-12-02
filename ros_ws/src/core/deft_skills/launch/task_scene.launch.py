@@ -1,7 +1,8 @@
 """Start task_scene, which keeps MoveIt's planning scene in step with a task's parts.
 
-Needs move_group (the robot's bringup with moveit:=true) and the parts' poses (Isaac Sim's sim/objects):
-    ros2 launch deft_skills task_scene.launch.py \
+Needs move_group (the robot's bringup with moveit:=true) and the parts' poses (Isaac Sim's
+sim/objects):
+    ros2 launch deft_skills task_scene.launch.py robot:=piper \
         task_file:=/deft/tasks/assembly/task.yaml use_sim_time:=true
 
 The planning frame, the TCP and the links a held part may touch come from the robot's profile
@@ -23,7 +24,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 'robot',
                 description="The robot, by its packages' prefix (piper, kinova_gen3): its "
-                "<robot>_bringup holds the robot files below.",
+                '<robot>_bringup holds the robot files below.',
             ),
             DeclareLaunchArgument(
                 'task_file',
@@ -38,9 +39,14 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 'robot_config',
                 default_value=PathJoinSubstitution(
-                    [FindPackageShare([LaunchConfiguration('robot'), '_bringup']), 'config', 'robot.yaml']
+                    [
+                        FindPackageShare([LaunchConfiguration('robot'), '_bringup']),
+                        'config',
+                        'robot.yaml',
+                    ]
                 ),
-                description="The robot's profile (robot.* parameters). Default: the robot's, in <robot>_bringup/config.",
+                description="The robot's profile (robot.* parameters). Default: "
+                '<robot>_bringup/config/robot.yaml.',
             ),
             Node(
                 package='deft_skills',

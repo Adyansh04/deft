@@ -1,14 +1,14 @@
 """The Piper's reach task: the tool centre point to a commanded pose over the table.
 
 After Isaac Lab's deployed UR10e reach task (``isaaclab_tasks.contrib.deploy.reach``), on the
-simulator's own robot USD, joint drives and table (``sim/robot.py``, ``piper_bringup/config/sim.yaml``), so a
-policy trained here drives the arm that Isaac Sim simulates for the stack. The joints, the
-action's offsets and scale, the motion caps and the rates are those of the stack's policy runner
-(``deft_controllers``' policy_runner.yaml), which runs the exported policy through MoveIt Servo:
-50 Hz policy steps on a 200 Hz ramp. The policy observes its joints (positions in radians,
-velocities in rad/s) and the target pose in the base frame (position, then the quaternion x, y, z,
-w), and asks for those joints' positions, which :mod:`deft_lab.actions` approaches under the
-caps.
+simulator's own robot USD, joint drives and table (``sim/robot.py``,
+``piper_bringup/config/sim.yaml``), so a policy trained here drives the arm that Isaac Sim
+simulates for the stack. The joints, the action's offsets and scale, the motion caps and the rates
+are those of the stack's policy runner (``deft_controllers``' policy_runner.yaml), which runs the
+exported policy through MoveIt Servo: 50 Hz policy steps on a 200 Hz ramp. The policy observes its
+joints (positions in radians, velocities in rad/s) and the target pose in the base frame
+(position, then the quaternion x, y, z, w), and asks for those joints' positions, which
+:mod:`deft_lab.actions` approaches under the caps.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import isaaclab.sim as sim_utils
 import isaaclab_tasks.contrib.deploy.mdp as mdp
 import torch
 import yaml
+from deft_lab.actions import RampedJointPositionActionCfg
 from isaaclab.actuators import ImplicitActuatorCfg
 from isaaclab.assets import ArticulationCfg, AssetBaseCfg
 from isaaclab.managers import EventTermCfg as EventTerm
@@ -30,8 +31,6 @@ from isaaclab.utils import configclass
 from isaaclab.utils.math import quat_from_matrix
 from isaaclab.utils.noise import UniformNoiseCfg as Unoise
 from isaaclab_tasks.contrib.deploy.reach.reach_env_cfg import ReachEnvCfg
-
-from deft_lab.actions import RampedJointPositionActionCfg
 
 #: The repository: ``sim/`` holds the simulator's robot import and configuration.
 ROOT = Path(__file__).resolve().parents[5]
@@ -119,7 +118,8 @@ class PiperReachEnvCfg(ReachEnvCfg):
     def __post_init__(self):
         """Fill the template with the Piper, its table, actions, targets and randomisation."""
         super().__post_init__()
-        sim_cfg = yaml.safe_load((ROOT / 'ros_ws' / 'src' / 'robots' / 'piper' / 'piper_bringup' / 'config' / 'sim.yaml').read_text())
+        sim_yaml = ROOT / 'ros_ws/src/robots/piper/piper_bringup/config/sim.yaml'
+        sim_cfg = yaml.safe_load(sim_yaml.read_text())
         controller = policy_runner()
         joints = controller['joints']
         start = dict(zip(joints, controller['action_offset'], strict=True))

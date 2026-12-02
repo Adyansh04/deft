@@ -1,7 +1,7 @@
 """Start the GraspGenX server and the compute_grasps service in front of it.
 
-ros2 launch deft_perception grasp_generation.launch.py
-ros2 launch deft_perception grasp_generation.launch.py start_server:=false  # server runs elsewhere
+ros2 launch deft_perception grasp_generation.launch.py robot:=piper
+ros2 launch deft_perception grasp_generation.launch.py robot:=piper start_server:=false  # remote
 """
 
 from launch import LaunchDescription
@@ -37,8 +37,8 @@ def generate_launch_description() -> LaunchDescription:
             ),
             DeclareLaunchArgument(
                 'robot',
-                description="The robot, by its packages' prefix (piper, kinova_gen3): its gripper's "
-                'description for GraspGenX is <robot>_bringup/config/overrides/'
+                description="The robot, by its packages' prefix (piper, kinova_gen3): its "
+                "gripper's description for GraspGenX is <robot>_bringup/config/overrides/"
                 'graspgenx_server.yaml.',
             ),
             DeclareLaunchArgument(

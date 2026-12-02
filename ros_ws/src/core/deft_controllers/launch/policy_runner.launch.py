@@ -3,7 +3,7 @@
 Needs MoveIt Servo running (bringup's moveit:=true servo:=true) and the robot's state on
 /joint_states. The runner starts inactive; ~/set_active switches it on.
 
-    ros2 launch deft_controllers policy_runner.launch.py \
+    ros2 launch deft_controllers policy_runner.launch.py robot:=piper \
         model_path:=/deft/data/policies/reach/policy.onnx use_sim_time:=true
 """
 
@@ -21,7 +21,11 @@ def generate_launch_description() -> LaunchDescription:
         [
             'xacro ',
             PathJoinSubstitution(
-                [FindPackageShare([LaunchConfiguration('robot'), '_description']), 'urdf', [LaunchConfiguration('robot'), '.urdf.xacro']]
+                [
+                    FindPackageShare([LaunchConfiguration('robot'), '_description']),
+                    'urdf',
+                    [LaunchConfiguration('robot'), '.urdf.xacro'],
+                ]
             ),
         ]
     )
@@ -30,7 +34,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 'robot',
                 description="The robot, by its packages' prefix (piper, kinova_gen3): its "
-                "<robot>_description holds the URDF the policy runs on.",
+                '<robot>_description holds the URDF the policy runs on.',
             ),
             DeclareLaunchArgument(
                 'model_path',

@@ -1,10 +1,11 @@
 """LeRobot's bridge to the stack: lerobot_bridge, serving LeRobot's plugins over ZMQ.
 
 Needs the stack with MoveIt Servo (bringup.launch.py motion:=true moveit:=true servo:=true):
-    ros2 launch deft_lerobot lerobot_bridge.launch.py use_sim_time:=true
+    ros2 launch deft_lerobot lerobot_bridge.launch.py robot:=piper use_sim_time:=true
 
 Parameters come in three layers, later wins: config/lerobot_bridge.yaml, the robot's profile
-(robot.yaml) and the robot's overlay for this node; both robot files come from the robot's bringup (robot:=<prefix>).
+(robot.yaml) and the robot's overlay for this node. Both robot files come from the robot's
+bringup (robot:=<prefix>).
 """
 
 from launch import LaunchDescription
@@ -21,7 +22,7 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'robot',
                 description="The robot, by its packages' prefix (piper, kinova_gen3): its "
-                "<robot>_bringup holds the robot files below.",
+                '<robot>_bringup holds the robot files below.',
             ),
             DeclareLaunchArgument(
                 'use_sim_time',
@@ -32,9 +33,14 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'robot_config',
                 default_value=PathJoinSubstitution(
-                    [FindPackageShare([LaunchConfiguration('robot'), '_bringup']), 'config', 'robot.yaml']
+                    [
+                        FindPackageShare([LaunchConfiguration('robot'), '_bringup']),
+                        'config',
+                        'robot.yaml',
+                    ]
                 ),
-                description="The robot's profile (robot.* parameters). Default: the robot's, in <robot>_bringup/config.",
+                description="The robot's profile (robot.* parameters). Default: "
+                '<robot>_bringup/config/robot.yaml.',
             ),
             DeclareLaunchArgument(
                 'robot_overrides',
@@ -46,7 +52,8 @@ def generate_launch_description():
                         'lerobot_bridge.yaml',
                     ]
                 ),
-                description="The robot's values for this node. Default: the robot's, in <robot>_bringup/config.",
+                description="The robot's values for this node. Default: "
+                '<robot>_bringup/config/overrides/lerobot_bridge.yaml.',
             ),
             Node(
                 package='deft_lerobot',

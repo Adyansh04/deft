@@ -7,9 +7,9 @@ The robot argument names the robot's packages (<robot>_description, <robot>_move
 
 Needs the stack (the robot's bringup with moveit:=true), segment_objects and compute_grasps:
     ros2 launch deft_skills skills.launch.py robot:=kinova_gen3
-    ros2 launch deft_skills skills.launch.py use_sim_time:=true   # against Isaac Sim
+    ros2 launch deft_skills skills.launch.py robot:=piper use_sim_time:=true   # Isaac Sim
 With a contact task's stages (run_stage; bringup's task_file starts task_scene):
-    ros2 launch deft_skills skills.launch.py use_sim_time:=true \
+    ros2 launch deft_skills skills.launch.py robot:=piper use_sim_time:=true \
         task_file:=/deft/tasks/assembly/task.yaml
 """
 

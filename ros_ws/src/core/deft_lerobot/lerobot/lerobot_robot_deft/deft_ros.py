@@ -21,12 +21,12 @@ _spec = importlib.util.spec_from_file_location(
 robot_profile = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(robot_profile)
 
-#: The robot's profile (its bringup's config/robot.yaml): ``ROBOT_PROFILE``, which must be set.
-PROFILE = Path(os.environ['ROBOT_PROFILE']) if 'ROBOT_PROFILE' in os.environ else None
+if 'ROBOT_PROFILE' not in os.environ:
+    raise RuntimeError("Set ROBOT_PROFILE to the robot's <robot>_bringup/config/robot.yaml")
+#: The robot's profile (its bringup's config/robot.yaml), from ``ROBOT_PROFILE``.
+PROFILE = Path(os.environ['ROBOT_PROFILE'])
 #: The arm's joints and the gripper, in the bridge's order: positions in rad, the gripper's in its
 #: joint's unit (as its controller takes it). Dataset features are named after them.
-if PROFILE is None:
-    raise RuntimeError('Set ROBOT_PROFILE to the robot\'s profile (<robot>_bringup/config/robot.yaml)')
 JOINTS = (*robot_profile.arm(robot_profile.load(PROFILE))['joints'], 'gripper')
 
 
