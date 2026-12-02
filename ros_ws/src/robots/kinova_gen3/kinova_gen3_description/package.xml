@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypelang="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>kinova_gen3_description</name>
+  <version>0.1.0</version>
+  <description>The Kinova Gen3 7-DoF with its vision module and a Robotiq 2F-85 for deft: Kinova's arm description and meshes (kortex_description, BSD-3-Clause, copied with credit), Robotiq's gripper description, and the ros2_control system for mock, Isaac Sim and the real arm.</description>
+  <maintainer email="gupta.adyansh@gmail.com">Adyansh Gupta</maintainer>
+  <license>BSD-3-Clause</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>joint_state_topic_hardware_interface</exec_depend>
+  <exec_depend>robotiq_description</exec_depend>
+  <exec_depend>xacro</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

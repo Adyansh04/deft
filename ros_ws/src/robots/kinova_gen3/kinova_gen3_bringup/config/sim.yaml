@@ -1,0 +1,193 @@
+# The Kinova Gen3 with its Robotiq 2F-85 and vision module in Isaac Sim, read by sim.py
+# (sim.py --config <this file>). Lengths in metres, joint positions in radians.
+
+app:
+  # HEADLESS (true or false) overrides this.
+  headless: true
+  # true: no local window; Isaac Sim's whole UI goes over WebRTC to NVIDIA's Isaac Sim WebRTC
+  # Streaming Client (for a simulator on a server). Needs headless: true; LIVESTREAM overrides it.
+  # The client needs signal_port/tcp and stream_port/udp to this host; there is no authentication,
+  # so keep it on a trusted network.
+  livestream:
+    enabled: false
+    signal_port: 49100
+    stream_port: 47998
+    # The address clients reach this host at when it is none of its own (behind a NAT); "": unset.
+    public_ip: ""
+  # control: the stack drives the arm (hardware:=isaac). shadow: a digital twin, the arm follows
+  # the joint states of a stack on the real (or mock) arm, with no /clock, no cubes and its camera
+  # beside the real one (the shadow section). SIM_MODE overrides this.
+  mode: control
+  # physx or newton (MuJoCo-Warp); PHYSICS_ENGINE overrides this.
+  engine: physx
+  # Where each engine runs: PhysX's articulations on the CPU, Newton (Warp) on the GPU.
+  device: {physx: cpu, newton: cuda}
+  # Physics steps a second: the joint loop and /clock run at this rate (controllers.yaml's
+  # update_rate; the real arm's loop runs at 1 kHz).
+  physics_hz: 240
+  # Frames rendered a second; physics_hz must be a multiple of it. The vision module streams at
+  # up to 30 frames a second.
+  render_hz: 30
+  # DLSS's mode for RTX real-time, which denoises with it: 0 performance, 1 balanced, 2 quality,
+  # 3 auto.
+  dlss_exec_mode: 2
+  # true: frames are paced to wall time. false: as fast as the GPU renders.
+  real_time: true
+  # With real_time: simulation seconds per wall second (0.5 tests a stack on a slow simulator).
+  real_time_factor: 1.0
+  # Wall time between two status lines (real-time factor, frame rate, physics callback cost).
+  status_period_s: 10.0
+  # Stop after this long, seconds (tests); null runs until stopped.
+  run_s: null
+
+world:
+  # A task's parts on the table instead of the cubes, from tasks_dir/<task>/task.yaml at their
+  # start poses; null: the cubes. TASK overrides it.
+  task: null
+  tasks_dir: /deft/tasks
+  # A seed (TASK_SEED overrides it) places the task's whole scene at random within task_jitter of
+  # where task.yaml puts it: up to xy_m along x and along y, up to yaw_deg about its centre. Data
+  # recorded on several seeds sees the fixture where it would stand on the real table. null: as
+  # task.yaml has it.
+  task_seed: null
+  task_jitter: {xy_m: 0.015, yaw_deg: 8.0}
+  light_intensity: 1000.0
+  floor_colour: [0.35, 0.35, 0.37]
+  # The arm stands at the table's edge: the robot's base at the world origin on the top (z 0).
+  # Must agree with config/overrides/deft_skills.yaml's table.
+  table:
+    height_m: 0.75
+    # Along x (away from the arm) and y.
+    size_m: [0.9, 1.2]
+    centre_m: [0.45, 0.0]
+    colour: [0.62, 0.48, 0.33]
+  # Friction of the cubes (PLA on the table and the gripper's pads).
+  cube_friction: {static: 0.8, dynamic: 0.6}
+  # 5 cm cubes in front of the arm, [x_m, y_m] on the table, in the view from ready.
+  cubes:
+    - {name: red_cube, colour: [0.8, 0.1, 0.1], size_m: 0.05, xy_m: [0.45, -0.10], mass_kg: 0.05}
+    - {name: green_cube, colour: [0.1, 0.65, 0.2], size_m: 0.05, xy_m: [0.45, 0.10], mass_kg: 0.05}
+    - {name: blue_cube, colour: [0.1, 0.25, 0.8], size_m: 0.05, xy_m: [0.50, 0.0], mass_kg: 0.05}
+    - {name: yellow_cube, colour: [0.9, 0.8, 0.1], size_m: 0.05, xy_m: [0.40, 0.0], mass_kg: 0.05}
+  # Simulation time between two ground truth messages (sim/objects), seconds: a screw follows its
+  # part's height from them (deft_skills).
+  ground_truth_period_s: 0.1
+
+camera:
+  enabled: true
+  # The vision module's colour camera (OmniVision OV5640) as Kinova's kinova_vision driver publishes
+  # it: topics under camera/, frames as the URDF's (camera_color_frame is optical: z forward).
+  frame: camera_color_frame
+  namespace: camera
+  color_frame_id: camera_color_frame
+  # The depth on depth_topic is registered to colour, so it carries the colour frame.
+  depth_frame_id: camera_color_frame
+  depth: true
+  depth_topic: depth_registered/image_rect
+  depth_info_topic: depth_registered/camera_info
+  # Kinova's specification: 1280 x 720 at up to 30 frames a second, 68.7 degrees diagonal, so
+  # fx = (1468.6 / 2) / tan(34.35 deg) = 1074.3 px. The sim's principal point is centred and its
+  # image undistorted; its camera_info says so (the real one comes from the camera's calibration).
+  width_px: 1280
+  height_px: 720
+  fx_px: 1074.3
+  # Render range, metres: nearer geometry (the camera's own housing) is not drawn.
+  near_m: 0.05
+  far_m: 10.0
+  # Frames a second; the nearest of render_hz / n is used.
+  rate_hz: 30.0
+  # The vision module's depth camera (Intel RealSense D410: a stereo pair 55 mm apart) at its
+  # URDF frame beside the colour camera (sensors.DepthSensor).
+  depth_sensor:
+    frame: camera_depth_frame
+    frame_id: camera_depth_frame
+    # Raw depth as the driver publishes it (16UC1, mm), under the camera's namespace.
+    raw_topic: depth/image_raw
+    raw_info_topic: depth/camera_info
+    # Kinova's specification: 480 x 270 at up to 30 frames a second, 72 degrees diagonal, so
+    # fx = (550.7 / 2) / tan(36 deg) = 379.0 px.
+    width_px: 480
+    height_px: 270
+    fx_px: 379.0
+    rate_hz: 30.0
+    near_m: 0.05
+    far_m: 10.0
+    # Nothing nearer than the minimum (Kinova: 18 cm) or beyond the maximum gets a depth, metres.
+    min_m: 0.18
+    max_m: 6.0
+    # Stereo error, 1 sigma: z^2 * subpixel_px / (fx_px * baseline_m), 0.7 mm at 0.43 m and
+    # 3.8 mm at 1 m. 0.08 px is Intel's typical subpixel for the D400 series.
+    baseline_m: 0.055
+    subpixel_px: 0.08
+    # The error's random seed, for runs that repeat.
+    seed: 0
+
+# Newton (app.engine newton): MuJoCo-Warp with Newton's own collision pipeline, so meshes collide
+# through their signed distance fields (the task parts' threads, the USB-C connector).
+newton:
+  # Solver steps per physics step: 3 at 200 Hz is 600 Hz, what thread contacts were checked at.
+  substeps: 3
+  # Elliptic friction cones slip less in a grasp than pyramidal ones.
+  cone: elliptic
+  # Constraint rows and contacts the solver holds per world.
+  njmax: 2000
+  nconmax: 1000
+  # Robot links whose collision meshes become signed distance fields: a convex hull (the URDF
+  # importer's) does not collide with a task's SDF parts, so the fingers would pass through them.
+  # Cells along a mesh's longest side (256 on the 76 mm finger: 0.3 mm), and the field's band and
+  # the contact gap as task.yaml's contact, metres.
+  sdf_links: [robotiq_85_left_finger_tip_link, robotiq_85_right_finger_tip_link]
+  # A task's cable is jointed rigid bodies, which Isaac Sim's Newton takes only inside an
+  # articulation (not built yet): false loads the task without it, its plug a free part.
+  cable: false
+  sdf_resolution: 256
+  sdf_band_m: 0.002
+  contact_gap_m: 0.002
+  # Their pads' material, or null for Newton's default. The default contact is soft (a light part
+  # sinks 1-3 mm into a squeezing pad), and that give lets a held ring centre itself on its post:
+  # stiff pads (1e7 N/m) jammed it 4 mm above its seat (9 Nov). To fit to the real pads.
+  finger_material: null
+
+# No overhead camera on this robot's table.
+overhead_camera:
+  enabled: false
+  frame: ""
+  namespace: overhead_camera
+  color_frame_id: ""
+  depth: false
+  width_px: 1280
+  height_px: 720
+  fx_px: 914.0
+  near_m: 0.1
+  far_m: 5.0
+  rate_hz: 30.0
+
+shadow:
+  # The joint states the twin follows, and where it publishes its own to compare with them.
+  joint_states_topic: /joint_states
+  state_topic: /shadow/joint_states
+  # The twin camera's namespace, beside the real camera's.
+  camera_namespace: shadow/camera
+
+robot:
+  # The expanded robot description, and Robotiq's description beside it (the simulator's image has
+  # no ROS packages): the run script writes both from the dev container.
+  urdf: /deft/data/sim/kinova_gen3.urdf
+  # Converted USDs, one per URDF, mesh set, drive set and Isaac Sim version.
+  usd_cache: /deft/data/sim/usd
+  packages:
+    kinova_gen3_description: /deft/ros_ws/src/robots/kinova_gen3/kinova_gen3_description
+    robotiq_description: /deft/data/sim/robotiq_description
+  # Position drives (force), per joint regex: stiffness in N m/rad, damping in N m s/rad. Each
+  # drive's torque stops at the URDF's effort limit, Kinova's 39 N m (joints 1-4) and 9 N m (5-7),
+  # and each joint's speed at its velocity limit. To be fitted to the arm.
+  # The gripper's joints follow the knuckle (their URDF mimics). The knuckles' soft drives make the
+  # grip force: 5 N m/rad at 0.47 rad short of closed (a 5 cm part) is 2.4 N m, some 40 N at the
+  # pads (Robotiq: 20 to 235 N); stiffer, the squeeze popped parts out of the fingers. The passive
+  # linkage (inner knuckles, finger tips) is held stiff on its mimic, as the real four-bar holds
+  # the pads parallel; soft, its deviations fed back into the knuckle and the fingers closed
+  # unevenly, shoving a part aside before gripping it.
+  drives:
+    target: position
+    stiffness: {"joint_[1-4]": 10000.0, "joint_[5-7]": 3000.0, "robotiq_85_(left|right)_knuckle_joint": 5.0, "robotiq_.*": 500.0}
+    damping: {"joint_[1-4]": 100.0, "joint_[5-7]": 30.0, "robotiq_85_(left|right)_knuckle_joint": 1.0, "robotiq_.*": 5.0}

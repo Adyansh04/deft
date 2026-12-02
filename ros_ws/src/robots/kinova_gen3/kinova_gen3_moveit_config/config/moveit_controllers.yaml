@@ -1,0 +1,22 @@
+# The ros2_control controllers MoveIt sends trajectories to (kinova_gen3_bringup/config/controllers.yaml).
+moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager
+
+moveit_simple_controller_manager:
+  controller_names: [arm_controller, gripper_controller]
+  arm_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6, joint_7]
+  gripper_controller:
+    type: ParallelGripperCommand
+    action_ns: gripper_cmd
+    default: true
+    joints: [robotiq_85_left_knuckle_joint]
+
+trajectory_execution:
+  allowed_execution_duration_scaling: 1.5
+  # Time a goal is given to settle after the trajectory's end, s (the controller's goal_time).
+  allowed_goal_duration_margin: 1.0
+  # How far the measured start may be from the planned start, in rad.
+  allowed_start_tolerance: 0.02
