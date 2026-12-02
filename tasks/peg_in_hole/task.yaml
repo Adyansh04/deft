@@ -1,0 +1,102 @@
+# A peg into a hole: the arm takes an 8 mm steel peg standing in its holder (top-down grasp across
+# the peg) and inserts it 20 mm deep into an 8.1 mm hole, 0.05 mm of gap all round, as Isaac Lab's
+# FORGE peg-in-hole (Noseworthy et al., https://arxiv.org/abs/2408.04587). Read by the simulator
+# (sim/task.py). The CAD meshes are in millimetres, each part's frame at its bottom centre with z
+# up. Everything else is in metres and degrees.
+name: peg_in_hole
+
+materials:
+  # Steel on steel and on the printed holder; Newton's contact stiffness as the USB-C plug's
+  # shell, which went into its socket at it.
+  steel:
+    static_friction: 0.25
+    dynamic_friction: 0.2
+    restitution: 0.0
+    contact_stiffness: 1.0e5
+    contact_damping: 0.0
+    torsional_friction_m: 0.0
+    rolling_friction_m: 0.0
+  pla:
+    static_friction: 0.35
+    dynamic_friction: 0.3
+    restitution: 0.0
+    contact_stiffness: 1.0e5
+    contact_damping: 0.0
+    torsional_friction_m: 0.0
+    rolling_friction_m: 0.0
+
+# Contacts are looked for within gap_m of a surface; a mesh's signed distance field is kept within
+# sdf_band_m of it.
+contact: {gap_m: 0.0005, sdf_band_m: 0.001}
+
+# A printed part's mass is its mesh volume times the density times the share of it a print fills.
+print: {density_kg_m3: 1240.0, fill: 0.5}
+
+# The fit: the peg 8.0 mm across with 0.5 mm chamfers at both ends, the hole 8.1 mm across and
+# 20 mm deep with a 0.6 mm chamfer at its mouth, in a 60 x 60 x 25 mm block. The holder's pocket
+# is 9 mm across and 15 mm deep, loose round the peg.
+parts:
+  block:
+    body: static
+    material: steel
+    shapes:
+      - mesh: cad/block.stl
+        collision: sdf
+        sdf_resolution: 256
+        colour: [0.7, 0.7, 0.72]
+        metallic: 1.0
+        roughness: 0.35
+  holder:
+    body: static
+    material: pla
+    shapes:
+      - {mesh: cad/holder.stl, collision: sdf, sdf_resolution: 128, colour: [0.95, 0.55, 0.1]}
+  peg:
+    body: dynamic
+    material: steel
+    # Steel at 7850 kg/m^3, 3.0 cm^3.
+    mass_kg: 0.024
+    shapes:
+      - mesh: cad/peg.stl
+        collision: sdf
+        sdf_resolution: 256
+        colour: [0.75, 0.75, 0.77]
+        metallic: 1.0
+        roughness: 0.3
+
+# Poses: xyz in metres and rpy in degrees (roll, pitch, yaw about the fixed axes, as in URDF), in
+# the robot's world frame (its base at the origin on the table top) or in the frame of the part
+# named by `in`.
+scene:
+  fixed:
+    # 0.4 m in front of the base, 0.2 m apart: the holder on the arm's right (-y), the block on
+    # its left.
+    holder: {xyz: [0.4, -0.1, 0.0]}
+    block: {xyz: [0.4, 0.1, 0.0]}
+  # The peg standing in the holder's pocket, its bottom on the pocket's floor 5 mm up.
+  start:
+    peg: {in: holder, xyz: [0.0, 0.0, 0.005]}
+  # Seated: its bottom on the hole's floor, 5 mm above the block's bottom.
+  goal:
+    peg: {in: block, xyz: [0.0, 0.0, 0.005]}
+
+stages:
+  - name: peg
+    part: peg
+    # From above, the fingers across the peg 50 mm up its 60 mm, each 10 mm open before they
+    # close: with 38 mm pads their tips stay about 11 mm above the block with the peg seated, and
+    # 16 mm above the holder at the start. A cylinder takes the grasp turned half a turn as well.
+    grasp: {xyz: [0.0, 0.0, 0.05], rpy: [180, 0, 0], opening_m: 0.01, symmetry: 2}
+    approach_m: 0.03
+    release_m: 0.0
+    motion: insert
+    # 5 mm above the hole, out of contact, the peg is centred on its axis to 0.2 mm and 0.5
+    # degrees from where it is seen, then goes in 2 mm a move, pressed 1 mm further. A move that
+    # gains nothing backs out, aligns again and comes in at points of a spiral up to 0.5 mm off
+    # the axis.
+    guide:
+      {from_m: 0.005, step_m: 0.002, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
+       spiral_m: 0.0005, tries: 8}
+    # Seated means within a millimetre of the floor and 3 degrees upright.
+    goal_tolerance: {position_m: 0.001, angle_deg: 3}
+    contacts: [[peg, block], [peg, holder]]

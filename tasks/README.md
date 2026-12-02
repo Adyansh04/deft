@@ -8,6 +8,7 @@ simulator (`sim/`) and Isaac Lab (`lab/`) read the same files.
 |---|---|
 | [`assembly`](assembly/task.yaml) | Builds a threaded assembly of printed parts on a base in four stages: the keyed ring onto the post, the collar screwed onto the boss (2.6 turns), the pin into the boss, the cap locked onto the collar with a 30 degree twist. |
 | [`usb_c`](usb_c/task.yaml) | Takes a USB-C plug from its holder and plugs it into a socket on a printed board, with the cable attached. |
+| [`peg_in_hole`](peg_in_hole/task.yaml) | Takes an 8 mm steel peg from its holder and inserts it 20 mm deep into an 8.1 mm hole, the fit of Isaac Lab's FORGE peg-in-hole. |
 
 ## Layout of a task
 
