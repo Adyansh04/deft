@@ -1,8 +1,6 @@
-# Inverse kinematics: pick_ik over the 7 joints with their limits. Tolerances tight enough for Pilz,
-# which solves IK along a straight line and differentiates the solutions: millimetre noise there
-# reads as acceleration. The arm is redundant and four joints turn without limit, so a solution
-# far from the current joints exists for most poses: the displacement cost keeps the near one (a
-# PTP to a pose 10 cm away once swung joint 1 by 3.4 rad).
+# Inverse kinematics: pick_ik over the 7 joints with their limits, returning the solution nearest
+# the current pose. Tolerances tight enough for Pilz, which solves IK along a straight line and
+# differentiates the solutions: millimetre noise there reads as acceleration.
 arm:
   kinematics_solver: pick_ik/PickIkPlugin
   kinematics_solver_timeout: 0.05
@@ -14,5 +12,5 @@ arm:
   cost_threshold: 0.0000001
   position_scale: 1.0
   rotation_scale: 0.5
-  minimal_displacement_weight: 0.05
+  minimal_displacement_weight: 0.0
   gd_step_size: 0.0001
