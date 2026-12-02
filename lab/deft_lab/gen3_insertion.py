@@ -329,6 +329,22 @@ class Gen3ForgeEnv(ForgeEnv):
             :, base : base + 7, base : base + 7
         ]
 
+    def _get_observations(self):
+        # A NaN state (rare, see generate_ctrl_signals) must not reach the policy; the next reset,
+        # which writes every environment's state, clears it. Counted in the log as nan_obs.
+        obs = super()._get_observations()
+        bad = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        for value in obs.values():
+            bad |= ~torch.isfinite(value).all(dim=-1)
+        self.extras.setdefault('log', {})['nan_obs'] = bad.float().sum()
+        return {
+            key: torch.nan_to_num(value, nan=0.0, posinf=0.0, neginf=0.0)
+            for key, value in obs.items()
+        }
+
+    def _get_rewards(self):
+        return torch.nan_to_num(super()._get_rewards(), nan=0.0, posinf=0.0, neginf=0.0)
+
     def _gripper_pose(self, knuckle_rad: float) -> torch.Tensor:
         return knuckle_rad * self.gripper_mimic
 
@@ -365,5 +381,7 @@ class Gen3ForgeEnv(ForgeEnv):
         )
         self.ctrl_target_joint_pos[:, self.gripper_ids] = self._gripper_pose(KNUCKLE_CLOSED)
         self.joint_torque[:, 7:] = 0.0
+        # Rarely (about once in 1e5 steps) a state turns NaN; its torques must not spread it.
+        self.joint_torque = torch.nan_to_num(self.joint_torque, nan=0.0, posinf=0.0, neginf=0.0)
         self._robot.set_joint_position_target_index(target=self.ctrl_target_joint_pos)
         self._robot.set_joint_effort_target_index(target=self.joint_torque)
