@@ -55,6 +55,8 @@ find_package(tf2_ros REQUIRED)
 find_package(geometric_shapes REQUIRED)
 find_package(moveit_core REQUIRED)
 find_package(tf2_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
 
 # A plugin loaded by the component container or the generated executable: nothing links it.
 add_library(skills_component SHARED
@@ -63,10 +65,12 @@ add_library(skills_component SHARED
   src/scene_client.cpp
   src/skills_node.cpp
   src/stage_runner.cpp
+  src/visualization.cpp
 )
 target_link_libraries(skills_component PRIVATE
   piper_skills_core
   cv_bridge::cv_bridge
+  opencv_imgproc
   moveit_ros_planning_interface::moveit_move_group_interface
   rclcpp::rclcpp
   rclcpp_action::rclcpp_action
@@ -78,6 +82,8 @@ target_link_libraries(skills_component PRIVATE
   ${moveit_msgs_TARGETS}
   ${piper_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
+  ${std_msgs_TARGETS}
+  ${visualization_msgs_TARGETS}
   ${shape_msgs_TARGETS}
 )
 piper_target_defaults(skills_component)

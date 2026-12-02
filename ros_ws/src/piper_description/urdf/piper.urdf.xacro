@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!-- The Piper with its gripper and its ros2_control system, fixed to the world frame.
      Arguments: prefix (link and joint names), hardware (mock|can|isaac), can_interface,
-     enable_on_activate (true|false), speed_percent, wrist_camera (true|false),
+     enable_on_activate (true|false), speed_percent, gripper_effort_nm, wrist_camera (true|false),
      motion_mode (joint|cpv|mit), collision_level (-1|0-8), end_load (|empty|half|full),
      overhead_camera (true|false) with its optical frame's overhead_camera_xyz (m) and
      overhead_camera_rpy (rad) in world: 0.45 m up, in front of the work area and to the arm's
@@ -13,6 +13,7 @@
   <xacro:arg name="can_interface" default="can_follower"/>
   <xacro:arg name="enable_on_activate" default="false"/>
   <xacro:arg name="speed_percent" default="10"/>
+  <xacro:arg name="gripper_effort_nm" default="0.5"/>
   <xacro:arg name="wrist_camera" default="true"/>
   <xacro:arg name="motion_mode" default="joint"/>
   <xacro:arg name="collision_level" default="-1"/>
@@ -46,6 +47,7 @@
                             can_interface="$(arg can_interface)"
                             enable_on_activate="$(arg enable_on_activate)"
                             speed_percent="$(arg speed_percent)"
+                            gripper_effort_nm="$(arg gripper_effort_nm)"
                             motion_mode="$(arg motion_mode)"
                             collision_level="$(arg collision_level)"
                             end_load="$(arg end_load)"/>

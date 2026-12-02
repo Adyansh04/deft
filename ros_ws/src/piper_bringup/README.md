@@ -31,7 +31,12 @@ variants with `--help`, and `--print` lists the commands instead of opening them
   joint topics, on its `/clock`).
 - `enable`: `hardware:=can` only; `false` (the default) sends nothing to the arm.
 - `motion`: also start the arm and gripper controllers; `moveit`, `servo`, `rviz` add those.
+- `rviz_config`: with `moveit:=true`, the config RViz opens: MoveIt's by default;
+  `rviz/mission.rviz` adds the wrist camera, its point cloud, the segmentation, the objects kept
+  and the grasps weighed (`scripts/run/real.sh mission` uses it).
 - `motion_mode`: `joint` (MOVE J), `cpv` or `mit` on the real arm; `speed_percent` scales MOVE J.
+- `gripper_effort_nm`: the real gripper's torque limit, 0-5 N m (default 0.5): how hard it
+  squeezes a grasped part.
 - `policy`: a trained reach policy (`policy.onnx`) for `piper_controllers`' policy runner, which
   moves the arm through MoveIt Servo (needs `moveit:=true servo:=true`); it starts inactive (see
   its README).

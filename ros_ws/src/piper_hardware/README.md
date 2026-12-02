@@ -40,7 +40,7 @@ bringup's arguments:
 | `collision_level` | 0 (off) to 8 (most sensitive), set at activation; -1 keeps the firmware's |
 | `end_load` | Payload class set at activation: empty, half or full; nothing keeps the firmware's |
 | `feedback_timeout_ms` | No new joint frame for this long is an error (the arm sends them at 200 Hz) |
-| `gripper_effort_nm` | Grip torque sent with gripper targets |
+| `gripper_effort_nm` | The gripper motor's torque limit sent with gripper targets, 0-5 N m (the plugin refuses to start outside it): how hard a closed gripper squeezes a part |
 
 A firmware fault in the arm's status, or feedback that stops, is an error the controller manager
 reports; the plugin never disables the motors, and deactivating sends nothing, so the arm keeps

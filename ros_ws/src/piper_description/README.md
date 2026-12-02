@@ -19,6 +19,7 @@ xacro "$(ros2 pkg prefix piper_description)/share/piper_description/urdf/piper.u
 | `can_interface` | `can_follower` | CAN interface of the arm (`hardware:=can`) |
 | `enable_on_activate` | `false` | `hardware:=can`: `true` enables the motors and sends commands |
 | `speed_percent` | `10` | The firmware's MOVE J speed scaling |
+| `gripper_effort_nm` | `0.5` | `hardware:=can`: the gripper motor's torque limit, 0-5 N m, which sets how hard a closed gripper squeezes |
 | `motion_mode` | `joint` | `joint`, `cpv` or `mit` (MIT adds velocity and effort command interfaces) |
 | `collision_level`, `end_load` | `-1`, empty | Set at activation; the defaults keep the firmware's |
 | `wrist_camera` | `true` | The camera mount and the camera's frames |

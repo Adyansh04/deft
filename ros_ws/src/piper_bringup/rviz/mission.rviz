@@ -1,0 +1,130 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded:
+        - /MotionPlanning1
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Value: true
+    - Class: moveit_rviz_plugin/MotionPlanning
+      Name: MotionPlanning
+      Planned Path:
+        Loop Animation: false
+        State Display Time: 0.05 s
+        Trajectory Topic: display_planned_path
+      Planning Scene Topic: monitored_planning_scene
+      Robot Description: robot_description
+      Scene Geometry:
+        Scene Alpha: 0.6
+      Scene Robot:
+        Robot Alpha: 1
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Frames:
+        All Enabled: false
+        base_link:
+          Value: true
+        tcp:
+          Value: true
+        wrist_camera_color_optical_frame:
+          Value: true
+      Marker Scale: 0.15
+      Show Arrows: false
+      Show Names: true
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Camera cloud
+      Color Transformer: RGB8
+      Size (m): 0.003
+      Style: Points
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /wrist_camera/depth_registered/points
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Object points
+      Color: 0; 255; 0
+      Color Transformer: FlatColor
+      Size (m): 0.004
+      Style: Points
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /piper_skills/object_points
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Objects
+      Namespaces:
+        labels: true
+        objects: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /piper_skills/objects
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Grasps
+      Namespaces:
+        grasps: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /piper_skills/grasps
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Name: Wrist camera
+      Normalize Range: true
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /wrist_camera/color/image_raw
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Name: Segmentation
+      Normalize Range: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /piper_skills/segmentation
+      Value: true
+  Global Options:
+    Fixed Frame: world
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.1
+      Focal Point:
+        X: 0.25
+        Y: 0.0
+        Z: 0.1
+      Name: Current View
+      Pitch: 0.6
+      Target Frame: world
+      Yaw: -0.623
+Window Geometry:
+  Height: 1000
+  Width: 1600

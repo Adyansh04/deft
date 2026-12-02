@@ -25,10 +25,12 @@
   <depend>rclcpp_components</depend>
   <depend>sensor_msgs</depend>
   <depend>shape_msgs</depend>
+  <depend>std_msgs</depend>
   <depend>tf2_eigen</depend>
   <depend>tf2_msgs</depend>
   <depend>tf2_ros</depend>
   <depend>tinyxml2</depend>
+  <depend>visualization_msgs</depend>
   <depend>yaml-cpp</depend>
 
   <exec_depend>launch</exec_depend>

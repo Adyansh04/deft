@@ -56,6 +56,8 @@ def generate_launch_description():
                 LaunchConfiguration('enable'),
                 ' speed_percent:=',
                 LaunchConfiguration('speed_percent'),
+                ' gripper_effort_nm:=',
+                LaunchConfiguration('gripper_effort_nm'),
                 ' motion_mode:=',
                 LaunchConfiguration('motion_mode'),
             ]
@@ -108,6 +110,13 @@ def generate_launch_description():
                 description='Firmware speed scaling for MOVE J, 1-100 percent of 3 rad/s.',
             ),
             DeclareLaunchArgument(
+                'gripper_effort_nm',
+                default_value='0.5',
+                description='hardware:=can only. The gripper motor torque limit, 0-5 N m: how '
+                'hard a closed gripper squeezes a part. piper_hardware refuses to start outside '
+                'that range.',
+            ),
+            DeclareLaunchArgument(
                 'motion_mode',
                 default_value='joint',
                 choices=['joint', 'cpv', 'mit'],
@@ -154,6 +163,14 @@ def generate_launch_description():
                 choices=['true', 'false'],
                 description='true: open RViz here, with the MoveIt panel if moveit:=true.',
             ),
+            DeclareLaunchArgument(
+                'rviz_config',
+                default_value=PathJoinSubstitution(
+                    [FindPackageShare('piper_moveit_config'), 'config', 'moveit.rviz']
+                ),
+                description="With moveit:=true, the RViz config RViz opens with: MoveIt's own by "
+                "default; this package's rviz/mission.rviz adds the camera, perception and grasps.",
+            ),
             Node(
                 package='robot_state_publisher',
                 executable='robot_state_publisher',
@@ -199,6 +216,7 @@ def generate_launch_description():
                 launch_arguments={
                     'servo': LaunchConfiguration('servo'),
                     'rviz': rviz,
+                    'rviz_config': LaunchConfiguration('rviz_config'),
                     'use_sim_time': use_sim_time,
                 }.items(),
                 condition=IfCondition(moveit),

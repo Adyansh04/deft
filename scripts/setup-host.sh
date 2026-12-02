@@ -35,7 +35,10 @@ setup_can() {
     local serial=${1:-${DEFAULT_SERIAL}} name=${2:-${DEFAULT_NAME}}
     # Named by serial, so a second adapter (the leader arm's) never swaps names with this one;
     # a longer transmit queue than gs_usb's 10 frames keeps bursts of commands from failing.
-    write_file "/etc/systemd/network/80-${name}.link" "[Match]
+    # udev applies only the first .link file that matches, and Ubuntu's 73-usb-net-by-mac.link
+    # matches every USB network device: this one must sort before it.
+    run rm -f "/etc/systemd/network/80-${name}.link"
+    write_file "/etc/systemd/network/10-${name}.link" "[Match]
 Property=ID_SERIAL_SHORT=${serial}
 
 [Link]

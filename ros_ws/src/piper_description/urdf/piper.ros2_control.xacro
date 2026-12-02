@@ -22,7 +22,7 @@
 
   <xacro:macro name="piper_ros2_control"
                params="prefix hardware can_interface enable_on_activate speed_percent
-                       motion_mode:=joint collision_level:=-1 end_load:=''">
+                       gripper_effort_nm motion_mode:=joint collision_level:=-1 end_load:=''">
     <ros2_control name="${prefix}piper" type="system">
       <hardware>
         <xacro:if value="${hardware == 'mock'}">
@@ -43,7 +43,8 @@
           <param name="speed_percent">${speed_percent}</param>
           <!-- No new joint frame for this long is an error; the arm sends them at 200 Hz. -->
           <param name="feedback_timeout_ms">50</param>
-          <param name="gripper_effort_nm">1.0</param>
+          <!-- The gripper motor's torque limit, N m (0-5): the squeeze on a grasped part. -->
+          <param name="gripper_effort_nm">${gripper_effort_nm}</param>
           <!-- joint (MOVE J), cpv (MOVE CPV, streaming) or mit (per-joint impedance). -->
           <param name="motion_mode">${motion_mode}</param>
           <!-- MIT gains (N m/rad, N m s/rad) and clamps of the velocity and effort commands. -->

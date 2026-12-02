@@ -40,6 +40,16 @@ Topics in: the wrist camera's `/wrist_camera/color/image_raw`, `/wrist_camera/de
 TF. Calls: `segment_objects`, `compute_grasps`, MoveIt's `compute_ik` and `move_group`, and the
 gripper controller's `ParallelGripperCommand` action.
 
+Topics out, for RViz (`piper_bringup`'s `rviz/mission.rviz`), each latched (the last stays for a
+late viewer):
+
+| Topic | Type | What |
+|---|---|---|
+| `~/segmentation` | `sensor_msgs/msg/Image` | The last segmented image with its masks, prompts and scores |
+| `~/object_points` | `sensor_msgs/msg/PointCloud2` | The kept objects' own points, in the planning frame |
+| `~/objects` | `visualization_msgs/msg/MarkerArray` | Each kept object's box and its label with its score |
+| `~/grasps` | `visualization_msgs/msg/MarkerArray` | The ranked grasps as gripper outlines (the first `visualization.max_grasps`, yellow best to red), the one being tried green |
+
 ## Task scene
 
 `task_scene` keeps MoveIt's planning scene in step with a task's parts (`tasks/<task>/task.yaml`),

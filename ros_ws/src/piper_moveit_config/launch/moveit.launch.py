@@ -97,6 +97,12 @@ def generate_launch_description():
                 description='true: open RViz with the MotionPlanning panel.',
             ),
             DeclareLaunchArgument(
+                'rviz_config',
+                default_value=os.path.join(share, 'config', 'moveit.rviz'),
+                description='The RViz config RViz opens with (rviz:=true): MotionPlanning only by '
+                'default; piper_bringup/rviz/mission.rviz adds the camera, perception and grasps.',
+            ),
+            DeclareLaunchArgument(
                 'use_sim_time',
                 default_value='false',
                 choices=['true', 'false'],
@@ -113,7 +119,7 @@ def generate_launch_description():
             Node(
                 package='rviz2',
                 executable='rviz2',
-                arguments=['-d', os.path.join(share, 'config', 'moveit.rviz')],
+                arguments=['-d', LaunchConfiguration('rviz_config')],
                 parameters=[*description, config.planning_pipelines, sim_time],
                 output='log',
                 condition=IfCondition(LaunchConfiguration('rviz')),
