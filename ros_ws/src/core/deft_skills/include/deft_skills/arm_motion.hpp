@@ -166,18 +166,20 @@ public:
     /**
      * @brief Moves the fingers and waits for them to stop.
      *
-     * @param[in] position_m One finger's travel from closed, metres.
+     * @param[in] joint The gripper joint's target, in its unit (the robot's profile turns an
+     * opening into it).
      * @param[in] effort Effort limit, in the controller's units.
      *
-     * @return The finger's travel where it stopped, metres, or why the move failed.
+     * @return The gripper joint where it stopped, or why the move failed.
      */
-    [[nodiscard]] std::expected<double, std::string> gripper(double position_m, double effort);
+    [[nodiscard]] std::expected<double, std::string> gripper(double joint, double effort);
 
     /**
-     * @brief One finger's current travel from closed, from the robot's current state.
-     * @return The travel in metres, or nullopt when no current state comes within a second.
+     * @brief The gripper joint's current position, from the robot's current state.
+     * @return The joint value in its unit, or nullopt when no current state comes within a
+     * second.
      */
-    [[nodiscard]] std::optional<double> fingerTravel();
+    [[nodiscard]] std::optional<double> gripperJoint();
 
     /**
      * @brief The TCP's current pose in the planning frame.

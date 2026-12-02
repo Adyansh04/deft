@@ -162,8 +162,9 @@ The ones to know:
   arm to it for a guarded move and back before the next MoveIt move.
 - `task.*`: the contact task (`task.file`), the speeds of its insertions and turns, the force that
   stops a guarded insert, the wrist's margin before a screw regrasps, and how far a stage's part
-  may end from its goal. A task's `opening_m` and `task.held_min_m`, `task.squeeze_m` are still in
-  the gripper joint's unit.
+  may end from its goal. A task's `opening_m` and `task.held_min_m`, `task.squeeze_m` are each
+  finger's opening from closed, in metres; the profile's opening table turns them into the
+  gripper joint.
 
 ## Tests
 

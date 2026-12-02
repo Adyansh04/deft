@@ -382,7 +382,7 @@ private:
         auto & t = stage_settings_;
         t.scene_node = param<std::string>("task.scene_node");
         t.touch_links = touch_links_;
-        t.closed_m = gripperModel().closedJoint();
+        t.gripper = gripperModel();
         t.effort = gripper_effort_;
         t.held_min_m = param<double>("task.held_min_m");
         t.squeeze_m = param<double>("task.squeeze_m");
@@ -986,7 +986,7 @@ private:
     /// grasp, so an object that slipped out leaves them closed.
     bool holding()
     {
-        const auto travel = motion_->fingerTravel();
+        const auto travel = motion_->gripperJoint();
         return travel && gripperModel().opening(*travel) > held_min_width_m_;
     }
 
@@ -1261,7 +1261,7 @@ private:
             }
             return std::unexpected(GraspFailure{.why = lifted.error()});
         }
-        const auto still = motion_->fingerTravel();
+        const auto still = motion_->gripperJoint();
         if (!still || gripperModel().opening(*still) <= held_min_width_m_)
         {
             detachHeld();

@@ -11,6 +11,7 @@
 #include <Eigen/Geometry>
 #include <deft_msgs/srv/allow_contacts.hpp>
 #include <deft_msgs/srv/attach_part.hpp>
+#include <deft_robot/gripper_model.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include "deft_skills/arm_motion.hpp"
@@ -37,14 +38,15 @@ struct StageSettings
     std::vector<std::string> touch_links;
 
     /**
-     * @brief Each finger's travel when closed, and the effort it closes with (the gripper
-     * controller's units).
+     * @brief The gripper's joint against the opening between its pads (the robot's profile), and
+     * the effort it closes with (the gripper controller's units). Stages give each finger's
+     * opening from closed in metres; the model turns it into the joint.
      */
-    double closed_m{0.0};
+    deft_robot::GripperModel gripper{{0.0, 1.0}, {0.0, 1.0}};
     double effort{1.0};
 
     /**
-     * @brief A finger that stops at or below this travel holds nothing, metres.
+     * @brief A finger that stops at or below this opening from closed holds nothing, metres.
      */
     double held_min_m{0.002};
 

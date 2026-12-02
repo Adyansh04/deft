@@ -206,7 +206,7 @@ std::expected<JointValues, std::string> ArmMotion::ik(const Eigen::Isometry3d & 
     return joints;
 }
 
-std::expected<double, std::string> ArmMotion::gripper(double position_m, double effort)
+std::expected<double, std::string> ArmMotion::gripper(double joint, double effort)
 {
     using Command = control_msgs::action::ParallelGripperCommand;
     if (!gripper_client_->wait_for_action_server(settings_.service_wait))
@@ -215,7 +215,7 @@ std::expected<double, std::string> ArmMotion::gripper(double position_m, double 
     }
     Command::Goal goal;
     goal.command.name = {settings_.gripper_joint};
-    goal.command.position = {position_m};
+    goal.command.position = {joint};
     goal.command.effort = {effort};
     auto accepted = gripper_client_->async_send_goal(goal);
     if (accepted.wait_for(settings_.service_wait) != std::future_status::ready || !accepted.get())
@@ -239,7 +239,7 @@ std::expected<double, std::string> ArmMotion::gripper(double position_m, double 
     return state.position.front();
 }
 
-std::optional<double> ArmMotion::fingerTravel()
+std::optional<double> ArmMotion::gripperJoint()
 {
     const moveit::core::RobotStatePtr state = group_.getCurrentState(1.0);
     if (!state)

@@ -27,6 +27,17 @@ namespace deft_skills
 namespace
 {
 
+// Both fingers move alike: one finger's opening from closed is half the gap between the pads.
+double fingerOpening(const deft_robot::GripperModel & gripper, double joint)
+{
+    return gripper.opening(joint) / 2.0;
+}
+
+double fingerJoint(const deft_robot::GripperModel & gripper, double finger_m)
+{
+    return gripper.joint(2.0 * finger_m);
+}
+
 // The wrist turns at least this far between two regrasps of a screw, radians.
 constexpr double kMinTurnRad = 0.1;
 // How far along a screw the TCP is probed to learn which way the wrist turns, radians.
@@ -244,7 +255,7 @@ std::expected<StageRunner::Grasp, std::string> StageRunner::pick(
     lifted.translation().z() += settings_.lift_m;
     // Each step runs once the one before it has succeeded.
     const Status done =
-        motion.gripper(stage.opening_m, settings_.effort)
+        motion.gripper(fingerJoint(settings_.gripper, stage.opening_m), settings_.effort)
             .transform([](double) {})
             .and_then([&] { return motion.toJoints(grasp->pregrasp); })
             .and_then([&] { return stopIf(cancelled); })
@@ -256,8 +267,8 @@ std::expected<StageRunner::Grasp, std::string> StageRunner::pick(
                 return motion.linear(lifted);
             })
             .and_then([&]() -> Status {
-                const auto finger = motion.fingerTravel();
-                if (!finger || *finger <= settings_.held_min_m)
+                const auto joint = motion.gripperJoint();
+                if (!joint || fingerOpening(settings_.gripper, *joint) <= settings_.held_min_m)
                 {
                     return std::unexpected(
                         std::format("{} slipped out of the fingers while lifting", stage.part));
@@ -357,7 +368,8 @@ StageRunner::Status StageRunner::place(
         .and_then(finish)
         .and_then([&] {
             phase("releasing");
-            return motion.gripper(stage.opening_m, settings_.effort).transform([](double) {});
+            return motion.gripper(fingerJoint(settings_.gripper, stage.opening_m), settings_.effort)
+                .transform([](double) {});
         })
         .and_then([&]() -> Status {
             const bool detached = stage.motion == StageMotion::kScrew || stage.guide;
@@ -581,7 +593,9 @@ std::expected<Eigen::Isometry3d, std::string> StageRunner::regrasp(
     const JointValues & joints,
     double wrist_sign) const
 {
-    if (auto opened = motion.gripper(stage.opening_m, settings_.effort); !opened)
+    if (auto opened =
+            motion.gripper(fingerJoint(settings_.gripper, stage.opening_m), settings_.effort);
+        !opened)
     {
         return std::unexpected(opened.error());
     }
@@ -817,21 +831,23 @@ std::expected<Eigen::Isometry3d, std::string> StageRunner::seen(
 
 StageRunner::Status StageRunner::close(ArmMotion & motion) const
 {
-    const auto finger = motion.gripper(settings_.closed_m, settings_.effort);
-    if (!finger)
+    const auto joint = motion.gripper(settings_.gripper.closedJoint(), settings_.effort);
+    if (!joint)
     {
-        return std::unexpected(finger.error());
+        return std::unexpected(joint.error());
     }
-    RCLCPP_INFO(logger_, "The fingers closed %.1f mm apart", 2000.0 * *finger);
-    if (*finger <= settings_.held_min_m)
+    const double finger = fingerOpening(settings_.gripper, *joint);
+    RCLCPP_INFO(logger_, "The fingers closed %.1f mm apart", 2000.0 * finger);
+    if (finger <= settings_.held_min_m)
     {
         return std::unexpected(
-            std::format("the fingers closed on nothing ({:.1f} mm apart)", 2000.0 * *finger));
+            std::format("the fingers closed on nothing ({:.1f} mm apart)", 2000.0 * finger));
     }
     // At most half its width further in: a thin part (a plug) is not squeezed to nothing.
-    const auto squeezed = motion.gripper(
-        std::max(settings_.closed_m, *finger - std::min(settings_.squeeze_m, *finger / 2.0)),
-        settings_.effort);
+    const double squeezed_m = std::max(
+        settings_.gripper.minOpening() / 2.0, finger - std::min(settings_.squeeze_m, finger / 2.0));
+    const auto squeezed =
+        motion.gripper(fingerJoint(settings_.gripper, squeezed_m), settings_.effort);
     if (!squeezed)
     {
         return std::unexpected(squeezed.error());
