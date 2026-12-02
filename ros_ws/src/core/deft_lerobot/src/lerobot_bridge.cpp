@@ -28,9 +28,9 @@
 #include "control_msgs/action/parallel_gripper_command.hpp"
 #include "control_msgs/msg/joint_jog.hpp"
 #include "control_msgs/msg/joint_trajectory_controller_state.hpp"
-#include "moveit_msgs/srv/servo_command_type.hpp"
 #include "deft_lerobot/bridge_protocol.hpp"
 #include "deft_robot/robot_profile.hpp"
+#include "moveit_msgs/srv/servo_command_type.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
@@ -137,8 +137,7 @@ public:
                 episode_ = msg.data;
             });
         timer_ = create_wall_timer(
-            std::chrono::duration<double>(
-                1.0 / deft_robot::required<double>(*this, "jog_rate_hz")),
+            std::chrono::duration<double>(1.0 / deft_robot::required<double>(*this, "jog_rate_hz")),
             [this] { jog(); });
         server_ = std::jthread([this](const std::stop_token & stop) { serve(stop); });
         RCLCPP_INFO(get_logger(), "LeRobot bridge on %s", endpoint_.c_str());

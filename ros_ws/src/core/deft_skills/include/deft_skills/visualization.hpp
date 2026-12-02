@@ -7,8 +7,8 @@
 
 #include <Eigen/Geometry>
 #include <builtin_interfaces/msg/time.hpp>
-#include <opencv2/core.hpp>
 #include <deft_msgs/msg/detected_object.hpp>
+#include <opencv2/core.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 

@@ -8,9 +8,9 @@
 #include <string>
 #include <vector>
 
-#include "geometry_msgs/msg/wrench_stamped.hpp"
 #include "deft_estimation/wrench_estimator.hpp"
 #include "deft_robot/robot_profile.hpp"
+#include "geometry_msgs/msg/wrench_stamped.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_components/register_node_macro.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"

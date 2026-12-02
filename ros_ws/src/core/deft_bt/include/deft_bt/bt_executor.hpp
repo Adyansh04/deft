@@ -16,12 +16,12 @@
 #include <utility>
 #include <vector>
 
-#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <deft_msgs/action/run_tree.hpp>
 #include <deft_msgs/msg/blackboard_entry.hpp>
 #include <deft_msgs/msg/tree_node_status.hpp>
 #include <deft_msgs/msg/tree_status.hpp>
 #include <deft_msgs/srv/control_tree.hpp>
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
 
