@@ -69,6 +69,13 @@ def position_limits(xml: str) -> dict[str, tuple[float, float]]:
     return limits
 
 
+def continuous_joints(xml: str) -> set[str]:
+    """Return the names of the URDF's continuous joints (revolute, turning without limit)."""
+    return {
+        j.get('name') for j in ET.fromstring(xml).findall('joint') if j.get('type') == 'continuous'
+    }
+
+
 def mimic_of(xml: str, joint_name: str) -> tuple[str, float, float] | None:
     """Return the joint a joint mimics, with the multiplier and offset, or None.
 

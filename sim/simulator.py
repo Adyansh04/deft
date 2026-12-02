@@ -54,6 +54,11 @@ PHYSICS_VARIANTS = {'physx': 'physx', 'newton': 'mujoco'}
 VELOCITY_WINDOW_STEPS = 5
 
 
+def wrap_angle(angle_rad: np.ndarray) -> np.ndarray:
+    """Return angles turned into [-pi, pi), radians."""
+    return np.remainder(angle_rad + math.pi, 2.0 * math.pi) - math.pi
+
+
 class StepStats:
     """Wall time the physics callback takes, averaged between two status lines."""
 
@@ -77,7 +82,10 @@ class Arm:
     """The arm and its gripper, through the robot's articulation.
 
     The joints follow ``isaac_joint_commands`` (position targets); a joint the URDF makes mimic
-    another follows it as the mimic says; every joint's state goes to ``isaac_joint_states``. As a
+    another follows it as the mimic says; every joint's state goes to ``isaac_joint_states``. A
+    continuous joint reads within [-pi, pi) and turns to its target the short way, as a real one's
+    encoder and drive do (PhysX counts whole turns and drives the long way to a target given as
+    its 2 pi equivalent). As a
     twin (``shadow``) the joints are set to the positions on the shadow section's
     ``joint_states_topic`` every step, at rest, and their state goes to its ``state_topic``.
 
@@ -159,6 +167,8 @@ class Arm:
         #: within them, as a real joint's encoder reads at its mechanical stop.
         self.lower = np.array([limits.get(n, (-np.inf, np.inf))[0] for n in self.names])
         self.upper = np.array([limits.get(n, (-np.inf, np.inf))[1] for n in self.names])
+        continuous = robot.continuous_joints(self.urdf)
+        self.continuous = np.array([n in continuous for n in self.names])
         self.device = None
         if self.engine != 'physx':
             self.device = view.get_dof_positions().device
@@ -211,6 +221,8 @@ class Arm:
                 if np.isfinite(self.lower[follower]):
                     targets[0, follower] -= deviation / 2.0
                     targets[0, leader] += deviation / (2.0 * multiplier)
+        turn = self.continuous
+        targets[0, turn] = q_now[turn] + wrap_angle(targets[0, turn] - q_now[turn])
         if self.shadow and command:
             # The twin shows where the other arm is: set there at rest, the drives holding it.
             self.view.set_dof_positions(self.to_view(targets), self.articulations)
@@ -228,7 +240,9 @@ class Arm:
         msg.header.stamp = Time(seconds=t_s).to_msg()
         # PhysX's limits are soft: a joint pushed against its stop reads a little past it, which
         # ros2_control's limiter takes for a hardware fault (it stops the joint's controller).
-        msg.position = np.clip(q, self.lower, self.upper)[self.free].tolist()
+        reported = q.copy()
+        reported[turn] = wrap_angle(q[turn])
+        msg.position = np.clip(reported, self.lower, self.upper)[self.free].tolist()
         msg.velocity = qd[self.free].tolist()
         msg.effort = effort[self.free].tolist()
         self.pub.publish(msg)
@@ -501,6 +515,7 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
             f'({SimulationManager.get_active_physics_engine()}), render {render_hz} Hz, '
             f'real time {cfg["app"]["real_time"]}, articulation {root}'
         )
+
         def link_body(link: str) -> tuple[str, np.ndarray]:
             body, T = robot.frame_in_body(urdf, link)
             return find_body(stage, '/World/robot', body), T
