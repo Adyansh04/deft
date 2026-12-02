@@ -49,7 +49,9 @@ class Gen3InsertPPORunnerCfg(RslRlOnPolicyRunnerCfg):
 
     A two-layer LSTM before a 512-128-64 MLP, as FORGE's (1024 wide there, 512 here for speed), so
     the policy can tell a contact from the force noise over several steps; the critic also sees the
-    privileged state (the assets' true poses, the gains). Adaptive learning rate on a KL of 0.008.
+    privileged state (the assets' true poses, the gains). Actions clipped to +-1 as FORGE's
+    rl_games clips them (its actions are pose targets scaled to bounds, unbounded ones blew the
+    physics up), and a fixed learning rate (adaptive, it climbed to 1e-2 in 4 iterations).
     """
 
     num_steps_per_env = 64
@@ -58,6 +60,7 @@ class Gen3InsertPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     experiment_name = 'gen3_peg_insert'
     # FORGE resets every environment at once: no episodes started at random lengths.
     init_at_random_ep_len = False
+    clip_actions = 1.0
     obs_groups = {'actor': ['policy'], 'critic': ['critic']}
     actor = RslRlRNNModelCfg(
         hidden_dims=[512, 128, 64],
@@ -84,7 +87,7 @@ class Gen3InsertPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         num_learning_epochs=4,
         num_mini_batches=16,
         learning_rate=1.0e-4,
-        schedule='adaptive',
+        schedule='fixed',
         gamma=0.995,
         lam=0.95,
         desired_kl=0.008,
