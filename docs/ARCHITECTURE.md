@@ -77,8 +77,9 @@ command passes Servo's collision, joint limit and singularity checks.
 
 - `piper-dev` (`docker/dev/Dockerfile`): ROS 2 Lyrical on Ubuntu 26.04 with everything the stack
   runs: MoveIt, CUDA and TensorRT, the GraspGenX Python 3.12 environment, BehaviorTree.CPP,
-  PlotJuggler 4. The checkout is mounted, never copied in. A CI workflow publishes it to GHCR
-  under a hash of its inputs.
+  PlotJuggler 4. The checkout is mounted, never copied in. CI builds it when its inputs change
+  and publishes it to GHCR under a hash of them, and checks every pull request in it: format,
+  ruff, shellcheck, the build and the tests that need no simulator, hardware or GPU.
 - `piper-sim` (`docker/sim/Dockerfile`): Isaac Sim 6.2 with Isaac Lab 3.0. Its ROS 2 bridge speaks
   Jazzy; the two containers meet over Fast DDS on the host network.
 - Everything runs on one PC by default, and always on the real arm. Isaac Sim can also run on a GPU
