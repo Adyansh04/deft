@@ -27,9 +27,14 @@ bridge node over ZMQ instead of rclpy.
 - `scripts/expert_episodes.py` (`ros2 run`): runs a contact task's stage again and again in the
   simulator as episodes: the arm to a random SRDF pose, the simulator's `sim/reset_task` to just
   before the stage, the marker, the skills' `run_stage`, and `keep` when it succeeded.
+- `scripts/carry_episodes.py` (`ros2 run`): a scripted expert on the simulator's ground truth
+  (`/sim/objects`) for any robot's profile (`ROBOT_PROFILE`): from the ready pose it comes down on
+  an object from above (Pilz PTP, then LIN, through `move_group`), grips it, lifts it and carries
+  it over a target, `keep` when the object came along; out of the episode it sets the object down
+  there, so the next episode starts from where the last ended.
 
-Python for the plugins and the recorder because LeRobot is Python; for `expert_episodes.py`
-because it sequences services and actions a few times a minute.
+Python for the plugins and the recorder because LeRobot is Python; for the experts because they
+sequence services and actions a few times a minute.
 
 ## Run
 
@@ -64,6 +69,27 @@ HF_HUB_OFFLINE=1 PYTHONPATH=$PWD /opt/lerobot-venv/bin/python record_episodes.py
 ros2 run deft_lerobot expert_episodes.py --stage ring --episodes 20 \
     --task "Put the ring on the post" --ros-args -p use_sim_time:=true
 ```
+
+Pick-and-carry demonstrations for another robot, here the Kinova Gen3 (its bringup's profile and
+its overlay for the bridge, which names its camera), with the simulator on the Gen3's config and
+the skills up for the ready pose. The expert sees the simulator's poses; the dataset holds only
+the camera, the joints and the commanded positions:
+
+```bash
+B=$(ros2 pkg prefix kinova_gen3_bringup)/share/kinova_gen3_bringup/config
+export ROBOT_PROFILE=$B/robot.yaml
+ros2 launch deft_lerobot lerobot_bridge.launch.py use_sim_time:=true \
+    robot_config:=$B/robot.yaml robot_overrides:=$B/overrides/lerobot_bridge.yaml &
+cd /deft/ros_ws/src/core/deft_lerobot/lerobot
+HF_HUB_OFFLINE=1 PYTHONPATH=$PWD /opt/lerobot-venv/bin/python record_episodes.py \
+    --root /deft/data/lerobot/gen3_cube_carry --repo-id local/gen3_cube_carry \
+    --images wrist:360x640 --effort --episodes 20 &
+ros2 run deft_lerobot carry_episodes.py --object red_cube --episodes 20 \
+    --task "Pick up the red cube and carry it over the target" --ros-args -p use_sim_time:=true
+```
+
+The gripper opens only as wide as `--open-width-m` and closes `--stop-margin` short of its end:
+a joint driven to its end stop can read past it, which `ros2_control` takes for a fault.
 
 With `--policy <checkpoint>/pretrained_model` (and the stack's `servo:=true`),
 `expert_episodes.py` evaluates a trained policy on the stage instead: each episode
