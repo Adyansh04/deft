@@ -34,8 +34,9 @@ print: {density_kg_m3: 1240.0, fill: 0.5}
 
 # The fit: the peg 8.0 mm across with 0.5 mm chamfers at both ends, the hole 8.1 mm across and
 # 20 mm deep with a 0.6 mm chamfer at its mouth, in a 60 x 60 x 25 mm block. The holder's pocket
-# is 8.4 mm across and 25 mm deep: it keeps the peg within about a degree of upright while the
-# fingers close, which shove what they meet (the 2F-85's fingers do not close in step).
+# is 8.4 mm across and 15 mm deep: it keeps the peg within 1.5 degrees of upright while the
+# fingers close, which shove what they meet (the 2F-85's fingers do not close in step), and
+# leaves room under the fingertips.
 parts:
   block:
     body: static
@@ -84,11 +85,11 @@ scene:
 stages:
   - name: peg
     part: peg
-    # From above, the fingers across the peg 55 mm up its 60 mm, each 10 mm open before they
-    # close: the 2F-85's pads reach about 20 mm below the TCP, so they stay 10 mm above the holder
-    # at the start and 15 mm above the block with the peg seated. A cylinder takes the grasp
-    # turned half a turn as well.
-    grasp: {xyz: [0.0, 0.0, 0.055], rpy: [180, 0, 0], opening_m: 0.01, symmetry: 2}
+    # From above, the fingers across the peg 57 mm up its 60 mm, each 10 mm open before they
+    # close: the 2F-85's fingertips reach about 28 mm below the TCP and sweep down as they close,
+    # so they stay 14 mm above the holder at the start and 9 mm above the block with the peg
+    # seated. A cylinder takes the grasp turned half a turn as well.
+    grasp: {xyz: [0.0, 0.0, 0.057], rpy: [180, 0, 0], opening_m: 0.01, symmetry: 2}
     approach_m: 0.03
     release_m: 0.0
     motion: insert
@@ -102,3 +103,11 @@ stages:
     # Seated means within a millimetre of the floor and 3 degrees upright.
     goal_tolerance: {position_m: 0.001, angle_deg: 3}
     contacts: [[peg, block], [peg, holder]]
+
+# Views of the task's area, in the world frame: the preview's images and the simulator's
+# snapshots (sim/snapshot), for looking at a run.
+preview:
+  views:
+    overview: {eye: [0.8, -0.35, 0.35], target: [0.4, 0.0, 0.03]}
+    holder: {eye: [0.52, -0.22, 0.1], target: [0.4, -0.1, 0.04]}
+    block: {eye: [0.52, 0.22, 0.1], target: [0.4, 0.1, 0.03]}
