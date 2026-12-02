@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <exception>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -63,8 +64,9 @@ unsigned int decimationOf(double jog_period_s, double policy_rate_hz)
  * @param[in] description The URDF.
  * @param[in] joints The joints.
  * @param[in] margin_rad How far inside the URDF's limits, rad.
- * @throws std::runtime_error If no joint is named, the URDF does not parse or a joint has no
- * limits.
+ * @return Lower and upper limits; a continuous joint's are infinite.
+ * @throws std::runtime_error If no joint is named, the URDF does not parse or a revolute or
+ * prismatic joint has no limits.
  */
 std::pair<std::vector<double>, std::vector<double>> jointLimits(
     const std::string & description, const std::vector<std::string> & joints, double margin_rad)
@@ -83,6 +85,12 @@ std::pair<std::vector<double>, std::vector<double>> jointLimits(
     for (const auto & name : joints)
     {
         const auto joint = model.getJoint(name);
+        if (joint && joint->type == urdf::Joint::CONTINUOUS)
+        {
+            lower_rad.push_back(-std::numeric_limits<double>::infinity());
+            upper_rad.push_back(std::numeric_limits<double>::infinity());
+            continue;
+        }
         if (!joint || !joint->limits)
         {
             throw std::runtime_error("Joint " + name + " has no limits in the description");
