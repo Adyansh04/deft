@@ -1,7 +1,0 @@
-# The Piper's values for piper_estimation's state_estimator; they override its own
-# config/state_estimator.yaml.
-state_estimator:
-  ros__parameters:
-    # Grip torque, N m, above which the fingers press on something (the closed, empty gripper
-    # reads about 0.1).
-    grasp_effort_threshold_nm: 0.3

@@ -1,7 +1,7 @@
-# The piper-stack image: ROS 2 Lyrical (Ubuntu 26.04, GCC 15) with everything the stack runs:
+# The deft image: ROS 2 Lyrical (Ubuntu 26.04, GCC 15) with everything the stack runs:
 # ros2_control, MoveIt 2, the wrist camera's driver, CUDA and TensorRT for the perception engines,
 # and uv for the Python 3.12 environments of the model servers.
-# The source is mounted at /piper-stack, never copied in.
+# The source is mounted at /deft, never copied in.
 ARG BASE_IMAGE=ros:lyrical-ros-base@sha256:3224ee150cb02eb89a5e0811bc267b57ed3a91b9c10191df57810726a7e916d7
 FROM ${BASE_IMAGE}
 
@@ -85,7 +85,7 @@ RUN UV_PROJECT_ENVIRONMENT=/opt/graspgenx-venv uv sync --project /opt/graspgenx 
 
 # LeRobot's Python 3.12 environment, from its locked project (lerobot/), for recording datasets and
 # training and running policies: LeRobot pins numpy below 2.3, which has no wheels for Lyrical's
-# Python 3.14, so it reaches the stack through piper_lerobot's ZMQ bridge instead of rclpy.
+# Python 3.14, so it reaches the stack through deft_lerobot's ZMQ bridge instead of rclpy.
 COPY lerobot/pyproject.toml lerobot/uv.lock /opt/lerobot/
 RUN UV_PROJECT_ENVIRONMENT=/opt/lerobot-venv uv sync --project /opt/lerobot --locked --no-cache \
         --python 3.12 \
@@ -123,7 +123,7 @@ RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
             d58dc3ab1af06783d8bf0ce3a488b18ff480ac3fbea4f6e2425d30230eee4038; \
     fi
 
-# ONNX Runtime (CPU) for the policy controller in piper_controllers, which runs trained policies
+# ONNX Runtime (CPU) for the policy controller in deft_controllers, which runs trained policies
 # inside the control loop.
 RUN apt-get update && apt-get install -y --no-install-recommends ros-lyrical-onnxruntime-vendor \
     && rm -rf /var/lib/apt/lists/*
@@ -137,9 +137,9 @@ RUN groupmod -o -g "${HOST_GID}" ubuntu \
     && mkdir -p /home/ubuntu/.cache/ccache \
     && chown -R ubuntu:ubuntu /home/ubuntu \
     && printf '%s\n' 'source /opt/ros/lyrical/setup.bash' \
-        '[[ -f /piper-stack/ros_ws/install/setup.bash ]] && source /piper-stack/ros_ws/install/setup.bash' \
+        '[[ -f /deft/ros_ws/install/setup.bash ]] && source /deft/ros_ws/install/setup.bash' \
         >> /home/ubuntu/.bashrc
 
 USER ubuntu
-WORKDIR /piper-stack/ros_ws
+WORKDIR /deft/ros_ws
 CMD ["sleep", "infinity"]

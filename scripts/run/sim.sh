@@ -24,20 +24,20 @@
 source "$(dirname "$0")/../lib/panes.sh"
 parse_args "$@"
 
-readonly BRINGUP="ros2 launch piper_bringup bringup.launch.py hardware:=isaac${TASK:+ task_file:=/piper-stack/tasks/${TASK}/task.yaml}"
+readonly BRINGUP="ros2 launch piper_bringup bringup.launch.py hardware:=isaac${TASK:+ task_file:=/deft/tasks/${TASK}/task.yaml}"
 # shellcheck disable=SC2016 # expanded in the keyboard pane, inside the container
 # On the simulator's clock: Servo drops a jog once its stamp is old, which a wall-clock stamp never is.
-readonly JOG='ros2 run piper_teleop keyboard_jog --ros-args --params-file "$(ros2 pkg prefix piper_teleop)/share/piper_teleop/config/keyboard_jog.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/robot.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/overrides/keyboard_jog.yaml" -p use_sim_time:=true'
+readonly JOG='ros2 run deft_teleop keyboard_jog --ros-args --params-file "$(ros2 pkg prefix deft_teleop)/share/deft_teleop/config/keyboard_jog.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/robot.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/overrides/keyboard_jog.yaml" -p use_sim_time:=true'
 # The robot description the simulator imports, written by the dev container (it has xacro).
-readonly URDF='mkdir -p /piper-stack/data/sim && xacro /piper-stack/ros_ws/src/piper_description/urdf/piper.urdf.xacro > /piper-stack/data/sim/piper.urdf'
-readonly SIM="./scripts/manage.sh exec bash -c '${URDF}' && HOST_UID=\$(id -u) HOST_GID=\$(id -g) docker compose --profile sim up -d sim && docker exec -it -e HEADLESS=\${HEADLESS:-true} -e PHYSICS_ENGINE=\${PHYSICS_ENGINE:-physx} -e SIM_MODE=\${SIM_MODE:-control} -e TASK=\${TASK:-} -e LIVESTREAM=\${LIVESTREAM:-false} piper-sim /isaac-sim/python.sh /piper-stack/sim/sim.py"
+readonly URDF='mkdir -p /deft/data/sim && xacro /deft/ros_ws/src/robots/piper/piper_description/urdf/piper.urdf.xacro > /deft/data/sim/piper.urdf'
+readonly SIM="./scripts/manage.sh exec bash -c '${URDF}' && HOST_UID=\$(id -u) HOST_GID=\$(id -g) docker compose --profile sim up -d sim && docker exec -it -e HEADLESS=\${HEADLESS:-true} -e PHYSICS_ENGINE=\${PHYSICS_ENGINE:-physx} -e SIM_MODE=\${SIM_MODE:-control} -e TASK=\${TASK:-} -e LIVESTREAM=\${LIVESTREAM:-false} deft-sim /isaac-sim/python.sh /deft/sim/sim.py"
 readonly WAIT_CLOCK="wait_for /clock 'timeout 10 ros2 topic echo --once /clock'"
-readonly SEGMENT="ros2 launch piper_perception sam3_segmentation.launch.py use_sim_time:=true"
-readonly GRASPS="ros2 launch piper_perception grasp_generation.launch.py"
-readonly SKILLS="ros2 launch piper_skills skills.launch.py use_sim_time:=true"
-readonly EXECUTOR="ros2 launch piper_bt bt_executor.launch.py use_sim_time:=true"
+readonly SEGMENT="ros2 launch deft_perception sam3_segmentation.launch.py use_sim_time:=true"
+readonly GRASPS="ros2 launch deft_perception grasp_generation.launch.py"
+readonly SKILLS="ros2 launch deft_skills skills.launch.py use_sim_time:=true"
+readonly EXECUTOR="ros2 launch deft_bt bt_executor.launch.py use_sim_time:=true"
 readonly WAIT_RUN_TREE="wait_for /run_tree 'timeout 10 ros2 action list | grep -qx /run_tree'"
-readonly RUN="ros2 action send_goal --feedback /run_tree piper_msgs/action/RunTree \"{tree: PickAndPlace, blackboard: ['object=red cube', 'place_region=left']}\""
+readonly RUN="ros2 action send_goal --feedback /run_tree deft_msgs/action/RunTree \"{tree: PickAndPlace, blackboard: ['object=red cube', 'place_region=left']}\""
 
 if [[ "${VARIANT}" == shadow ]]; then
     host simulator "export SIM_MODE=shadow && ${SIM}"

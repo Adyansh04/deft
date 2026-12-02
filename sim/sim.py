@@ -2,7 +2,7 @@
 
 Run inside the sim image (``scripts/run/sim.sh`` does):
 
-    /isaac-sim/python.sh /piper-stack/sim/sim.py --config /piper-stack/sim/config/sim.yaml
+    /isaac-sim/python.sh /deft/sim/sim.py --config /deft/sim/config/sim.yaml
 
 HEADLESS and LIVESTREAM (true or false), PHYSICS_ENGINE (physx or newton), SIM_MODE (control or
 shadow), TASK (a task under tasks/) and TASK_SEED override app.headless, app.livestream.enabled,
@@ -76,7 +76,7 @@ def start_livestream(app, stream: dict) -> None:
 def main() -> None:
     """Start Isaac Sim and run the simulator until its window closes or the process is stopped."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--config', default='/piper-stack/sim/config/sim.yaml')
+    parser.add_argument('--config', default='/deft/sim/config/sim.yaml')
     args, _ = parser.parse_known_args()
     cfg = load_config(args.config)
     handler = logging.StreamHandler(sys.stdout)

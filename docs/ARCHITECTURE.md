@@ -1,6 +1,6 @@
 # Architecture
 
-How piper-stack is put together: the packages, how data flows between them, and how one code path
+How deft is put together: the packages, how data flows between them, and how one code path
 serves the mock arm, Isaac Sim and the real arm.
 
 ## Contents
@@ -18,15 +18,15 @@ From the motors up:
 | Layer | Packages | What it does |
 |---|---|---|
 | CAN | `piper_driver` | The Piper's protocol V2 over SocketCAN, without ROS |
-| Control | `piper_hardware`, `piper_controllers`, `piper_bringup` | `ros2_control`: the hardware system, a joint trajectory controller, a gripper controller and a trained reach policy (ONNX) at 200 Hz |
+| Control | `piper_hardware`, `deft_controllers`, `piper_bringup` | `ros2_control`: the hardware system, a joint trajectory controller, a gripper controller and a trained reach policy (ONNX) at 200 Hz |
 | Description | `piper_description`, `piper_moveit_config` | The URDF with the wrist camera, MoveIt's groups, pick_ik, OMPL, Pilz, Servo |
-| Robot profile | `piper_robot` | The robot as nodes see it: arms, grippers (opening against the joint) and cameras read from the robot's `robot.yaml`, parameters without defaults in code |
-| Perception | `piper_perception` | SAM 3.1 segmentation (TensorRT, C++) and GraspGenX grasps (a Python server behind a C++ service) |
-| Skills | `piper_skills` | Named poses, views, find, pick, place, place target: one action or service each |
-| Missions | `piper_bt` | Behaviour trees over the skills, run through `run_tree`; Groot2 edits and watches them |
-| Teleop and estimates | `piper_teleop`, `piper_estimation` | Keyboard jogging through Servo; the wrench at the tool and grasp detection from joint torques |
-| Data and policies | `piper_lerobot` | LeRobot's robot and teleoperator over a ZMQ bridge node: recording datasets, policies' joint targets through Servo |
-| Interfaces | `piper_msgs` | The stack's messages, services and actions |
+| Robot profile | `deft_robot` | The robot as nodes see it: arms, grippers (opening against the joint) and cameras read from the robot's `robot.yaml`, parameters without defaults in code |
+| Perception | `deft_perception` | SAM 3.1 segmentation (TensorRT, C++) and GraspGenX grasps (a Python server behind a C++ service) |
+| Skills | `deft_skills` | Named poses, views, find, pick, place, place target: one action or service each |
+| Missions | `deft_bt` | Behaviour trees over the skills, run through `run_tree`; Groot2 edits and watches them |
+| Teleop and estimates | `deft_teleop`, `deft_estimation` | Keyboard jogging through Servo; the wrench at the tool and grasp detection from joint torques |
+| Data and policies | `deft_lerobot` | LeRobot's robot and teleoperator over a ZMQ bridge node: recording datasets, policies' joint targets through Servo |
+| Interfaces | `deft_msgs` | The stack's messages, services and actions |
 
 Each layer only calls the one below through ROS interfaces: the skills call MoveIt and the
 perception services, the trees call the skills, nothing above `ros2_control` writes to the CAN bus.
@@ -51,8 +51,8 @@ simulator is a digital twin instead: it follows the real arm's `/joint_states`.
 
 Isaac Lab (`lab/`) trains on the same robot USD, drives and table, and with the policy runner's
 own motion law and parameters (`policy_runner.yaml`), so a policy exported to ONNX runs unchanged
-in `piper_controllers`' policy runner on any of the three systems. The runner moves the arm through
-MoveIt Servo's joint jogs, as LeRobot's policies do through `piper_lerobot`'s bridge: every policy
+in `deft_controllers`' policy runner on any of the three systems. The runner moves the arm through
+MoveIt Servo's joint jogs, as LeRobot's policies do through `deft_lerobot`'s bridge: every policy
 command passes Servo's collision, joint limit and singularity checks.
 
 ## 3. A pick and place, step by step
@@ -76,11 +76,11 @@ command passes Servo's collision, joint limit and singularity checks.
 
 ## 4. Images and machines
 
-- `piper-dev` (`docker/dev/Dockerfile`): ROS 2 Lyrical on Ubuntu 26.04 with everything the stack
+- `deft-dev` (`docker/dev/Dockerfile`): ROS 2 Lyrical on Ubuntu 26.04 with everything the stack
   runs: MoveIt, CUDA and TensorRT, the GraspGenX Python 3.12 environment, BehaviorTree.CPP,
   PlotJuggler 4. The checkout is mounted, never copied in. A CI workflow publishes it to GHCR
   under a hash of its inputs.
-- `piper-sim` (`docker/sim/Dockerfile`): Isaac Sim 6.2 with Isaac Lab 3.0. Its ROS 2 bridge speaks
+- `deft-sim` (`docker/sim/Dockerfile`): Isaac Sim 6.2 with Isaac Lab 3.0. Its ROS 2 bridge speaks
   Jazzy; the two containers meet over Fast DDS on the host network.
 - Everything runs on one PC by default, and always on the real arm. Isaac Sim can also run on a GPU
   server with its UI streamed over WebRTC (`LIVESTREAM=true`), the stack beside it there.

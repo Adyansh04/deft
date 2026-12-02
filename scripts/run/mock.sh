@@ -15,7 +15,7 @@ parse_args "$@"
 
 readonly BRINGUP="ros2 launch piper_bringup bringup.launch.py hardware:=mock"
 # shellcheck disable=SC2016 # expanded in the keyboard pane, inside the container
-readonly JOG='ros2 run piper_teleop keyboard_jog --ros-args --params-file "$(ros2 pkg prefix piper_teleop)/share/piper_teleop/config/keyboard_jog.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/robot.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/overrides/keyboard_jog.yaml"'
+readonly JOG='ros2 run deft_teleop keyboard_jog --ros-args --params-file "$(ros2 pkg prefix deft_teleop)/share/deft_teleop/config/keyboard_jog.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/robot.yaml" --params-file "$(ros2 pkg prefix piper_bringup)/share/piper_bringup/config/overrides/keyboard_jog.yaml"'
 
 case "${VARIANT}" in
     arm)

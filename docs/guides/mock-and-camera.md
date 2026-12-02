@@ -10,7 +10,7 @@ Two ways to work without the arm and without the simulator.
 ```
 
 `ros2_control`'s mock hardware follows every command at once, so MoveIt plans and executes in RViz,
-and `jog` adds Servo with the keyboard jog (`piper_teleop`'s README has the keys). Nothing needs a
+and `jog` adds Servo with the keyboard jog (`deft_teleop`'s README has the keys). Nothing needs a
 GPU; it is the quickest check of a change to the description, the controllers or MoveIt.
 
 ## The wrist camera

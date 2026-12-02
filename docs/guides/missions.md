@@ -1,6 +1,6 @@
 # Missions
 
-Picking and placing by behaviour tree: the trees of `piper_bt` over the skills of `piper_skills`,
+Picking and placing by behaviour tree: the trees of `deft_bt` over the skills of `deft_skills`,
 in Isaac Sim or on the real arm.
 
 ## Start the stack
@@ -20,22 +20,22 @@ SAM 3.1 builds its TensorRT engines on the first start (a few minutes); GraspGen
 From any container shell:
 
 ```bash
-ros2 action send_goal --feedback /run_tree piper_msgs/action/RunTree \
+ros2 action send_goal --feedback /run_tree deft_msgs/action/RunTree \
   "{tree: PickAndPlace, blackboard: ['object=red cube', 'place_region=left']}"
-ros2 action send_goal --feedback /run_tree piper_msgs/action/RunTree \
+ros2 action send_goal --feedback /run_tree deft_msgs/action/RunTree \
   "{tree: SortObjects, blackboard: ['object_1=red cube', 'region_1=left', 'object_2=blue cube', 'region_2=right']}"
-ros2 action send_goal --feedback /run_tree piper_msgs/action/RunTree \
+ros2 action send_goal --feedback /run_tree deft_msgs/action/RunTree \
   "{tree: ClearWorkspace, blackboard: ['object=cube', 'region=right']}"
 ```
 
 The feedback lists the leaves running; the result says SUCCESS, FAILURE (with the failing leaf's
-reason) or HALTED. Each tree's keys are in its file's `TreeNodesModel` and in `piper_bt`'s README;
+reason) or HALTED. Each tree's keys are in its file's `TreeNodesModel` and in `deft_bt`'s README;
 a run with an unknown key, or without a required one, is refused.
 
 ## Control a run
 
 ```bash
-ros2 service call /bt_executor/control piper_msgs/srv/ControlTree "{command: 1}"
+ros2 service call /bt_executor/control deft_msgs/srv/ControlTree "{command: 1}"
 ```
 
 `1` pauses (the running skill finishes its step), `2` holds (the running skill stops), `3`
@@ -43,7 +43,7 @@ resumes. Cancelling the `run_tree` goal (Ctrl-C on `send_goal`) halts the tree a
 
 ## Watch it
 
-- Groot2: start the executor with `groot2_port` 1667 (see `piper_bt`'s README) and connect.
+- Groot2: start the executor with `groot2_port` 1667 (see `deft_bt`'s README) and connect.
 - `ros2 topic echo /bt_executor/status`: the tree, each node's status and the blackboard.
 - `ros2 launch piper_bringup record.launch.py profile:=mission`: a bag of the run.
 
