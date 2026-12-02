@@ -315,7 +315,13 @@ std::span<const double> GuardedMotion::step(
     elapsed_s_ += limits_.cycle_s;
     for (std::size_t i = 0; i < n; ++i)
     {
-        if (std::abs(command_rad_[i] - positions_rad[i]) > limits_.max_tracking_error_rad)
+        double error_rad = command_rad_[i] - positions_rad[i];
+        // A continuous joint may read within one turn while its command counts on past pi.
+        if (std::isinf(lower_rad_[i]))
+        {
+            error_rad = std::remainder(error_rad, 2.0 * std::numbers::pi);
+        }
+        if (std::abs(error_rad) > limits_.max_tracking_error_rad)
         {
             fault("The arm does not follow its commands");
             return command_rad_;

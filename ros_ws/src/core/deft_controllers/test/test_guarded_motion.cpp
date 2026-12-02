@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <functional>
 #include <new>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -103,9 +104,10 @@ std::string joint(
     const std::string & child,
     double z_m,
     const char * axis,
-    double limit_rad)
+    double limit_rad,
+    const char * type = "revolute")
 {
-    return "<joint name=\"" + name + "\" type=\"revolute\"><parent link=\"" + parent
+    return "<joint name=\"" + name + "\" type=\"" + type + "\"><parent link=\"" + parent
            + "\"/><child link=\"" + child + "\"/><origin xyz=\"0 0 " + std::to_string(z_m)
            + "\"/><axis xyz=\"" + axis + "\"/><limit lower=\"" + std::to_string(-limit_rad)
            + "\" upper=\"" + std::to_string(limit_rad)
@@ -113,8 +115,9 @@ std::string joint(
 }
 
 // An elbow arm with a wrist, its links carrying mass so the gravity model matters; `redundant`
-// adds a joint about the upper arm's axis, as a 7-DoF arm has.
-std::string arm(bool redundant = false, double base_limit_rad = 3.0)
+// adds a joint about the upper arm's axis, as a 7-DoF arm has; `continuous_wrist` makes the last
+// joint turn without limit.
+std::string arm(bool redundant = false, double base_limit_rad = 3.0, bool continuous_wrist = false)
 {
     std::string urdf = "<robot name=\"arm\"><link name=\"base\"/>";
     const std::vector<std::pair<std::string, std::string>> links =
@@ -148,7 +151,8 @@ std::string arm(bool redundant = false, double base_limit_rad = 3.0)
     }
     urdf += joint("j4", "l3", "l4", 0.3, "0 0 1", 3.0);
     urdf += joint("j5", "l4", "l5", 0.05, "0 1 0", 3.0);
-    urdf += joint("j6", "l5", "l6", 0.05, "0 0 1", 3.0);
+    urdf +=
+        joint("j6", "l5", "l6", 0.05, "0 0 1", 3.0, continuous_wrist ? "continuous" : "revolute");
     urdf +=
         "<joint name=\"tip\" type=\"fixed\"><parent link=\"l6\"/><child link=\"tool\"/>"
         "<origin xyz=\"0 0 0.1\"/></joint></robot>";
@@ -220,7 +224,12 @@ struct Rig
             const auto col = static_cast<Eigen::Index>(i);
             tau[i] = gravity(col) + bias_nm[i] + jac.data.col(col).head<3>().dot(force);
         }
-        const auto command = motion.step(q, tau);
+        std::vector<double> reported = q;
+        if (wrapped_joint)
+        {
+            reported[*wrapped_joint] = std::remainder(q[*wrapped_joint], 2.0 * std::numbers::pi);
+        }
+        const auto command = motion.step(reported, tau);
         q.assign(command.begin(), command.end());
     }
 
@@ -242,6 +251,8 @@ struct Rig
     std::vector<double> q;
     std::vector<double> tau;
     std::array<double, 8> bias_nm{};
+    // A joint read within one turn, as a continuous joint's encoder reads.
+    std::optional<std::size_t> wrapped_joint;
     std::function<Eigen::Vector3d(const KDL::Frame &)> pushing;
     KDL::Chain chain;
     std::optional<KDL::ChainFkSolverPos_recursive> fk;
@@ -416,6 +427,19 @@ TEST(GuardedMotion, FaultsWhenTheArmDoesNotFollow)
     }
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->outcome, GuardedOutcome::kFaulted);
+}
+
+TEST(GuardedMotion, FollowsAContinuousJointReadWithinOneTurn)
+{
+    std::vector<double> start = kStart6;
+    start[5] = 3.2;  // past pi: it reads 3.2 - 2 pi
+    Rig rig(arm(false, 3.0, true), start);
+    rig.wrapped_joint = 5;
+    ASSERT_FALSE(rig.motion.start(kDown, 0.02, 0.01, {}, false).has_value());
+    const auto result = rig.run();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kReached);
+    EXPECT_NEAR(rig.q[5], 3.2, 0.01);
 }
 
 TEST(GuardedMotion, FaultsBeforeAJointLeavesItsLimits)
