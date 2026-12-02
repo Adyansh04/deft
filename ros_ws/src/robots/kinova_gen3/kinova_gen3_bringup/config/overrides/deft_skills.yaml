@@ -8,6 +8,11 @@
       velocity_scale: 0.3
       acceleration_scale: 0.3
 
+    # Guarded moves go through bringup's guarded_motion_controller, whose lines are in base_link.
+    guarded:
+      controller: guarded_motion_controller
+      base_frame: base_link
+
     gripper:
       # The grip force sent with each gripper goal, N: Robotiq's 20 to 235 N range.
       effort: 40.0

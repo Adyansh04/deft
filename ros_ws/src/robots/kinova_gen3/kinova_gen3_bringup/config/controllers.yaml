@@ -9,6 +9,8 @@ controller_manager:
       type: joint_trajectory_controller/JointTrajectoryController
     gripper_controller:
       type: parallel_gripper_action_controller/GripperActionController
+    guarded_motion_controller:
+      type: deft_controllers/GuardedMotionController
 
 joint_state_broadcaster:
   ros__parameters:
@@ -40,3 +42,35 @@ gripper_controller:
     allow_stalling: true
     stall_timeout: 1.0
     stall_velocity_threshold: 0.01
+
+# Guarded moves (deft_controllers): the tool along a line until a force condition holds. Loaded
+# inactive; it takes the arm's position commands over from arm_controller for a move.
+guarded_motion_controller:
+  ros__parameters:
+    joints: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6, joint_7]
+    base_link: base_link
+    tip_link: tcp
+    # Moves end in contact, so they go slowly (m/s) and brake hard: at 20 mm/s a stop takes about
+    # 0.6 mm under these caps (m/s^2, m/s^3), every millimetre pressing tens of newtons into a stiff
+    # surface.
+    default_speed_m_s: 0.01
+    max_speed_m_s: 0.05
+    max_acceleration_m_s2: 1.0
+    max_jerk_m_s3: 20.0
+    # A third of the small actuators' 1.75 rad/s, rad/s.
+    max_joint_velocity_rad_s: 0.5
+    joint_limit_margin_rad: 0.02
+    # A joint this far behind its command (rad) means the arm is blocked: the move faults.
+    max_tracking_error_rad: 0.1
+    # Standing still for the wrench's bias, and motion before a condition counts, s.
+    tare_s: 0.2
+    min_elapsed_s: 0.05
+    # The torque sensors' estimate, low-passed (Hz) and held for this many cycles to stop.
+    filter_cutoff_hz: 20.0
+    debounce_cycles: 2
+    # Inverse kinematics: pulls back onto the line (1/s), the spare joint's pull, damping.
+    position_gain: 20.0
+    orientation_gain: 20.0
+    nullspace_gain: 1.0
+    damping: 0.01
+    feedback_rate_hz: 50.0

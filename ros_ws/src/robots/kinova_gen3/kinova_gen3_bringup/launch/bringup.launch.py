@@ -49,7 +49,7 @@ def generate_launch_description():
         [FindPackageShare('kinova_gen3_bringup'), 'config', 'controllers.yaml']
     )
 
-    def spawner(name, condition=None):
+    def spawner(name, condition=None, inactive=False):
         return Node(
             package='controller_manager',
             executable='spawner',
@@ -60,6 +60,7 @@ def generate_launch_description():
                 '/controller_manager',
                 '--param-file',
                 controllers,
+                *(['--inactive'] if inactive else []),
             ],
             condition=condition,
         )
@@ -127,6 +128,8 @@ def generate_launch_description():
             spawner('joint_state_broadcaster'),
             spawner('arm_controller', IfCondition(motion)),
             spawner('gripper_controller', IfCondition(motion)),
+            # Inactive until a skill switches it in for a guarded move.
+            spawner('guarded_motion_controller', IfCondition(motion), inactive=True),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     PathJoinSubstitution(
