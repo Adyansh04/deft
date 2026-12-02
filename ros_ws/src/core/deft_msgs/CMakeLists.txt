@@ -10,6 +10,7 @@ find_package(std_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "action/FindObjects.action"
+  "action/GuardedMove.action"
   "action/MoveArmToNamedPose.action"
   "action/PickObject.action"
   "action/PlaceObject.action"
@@ -19,6 +20,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/BlackboardEntry.msg"
   "msg/DetectedObject.msg"
   "msg/Grasp.msg"
+  "msg/GuardCondition.msg"
   "msg/Segment.msg"
   "msg/TreeNodeStatus.msg"
   "msg/TreeStatus.msg"
