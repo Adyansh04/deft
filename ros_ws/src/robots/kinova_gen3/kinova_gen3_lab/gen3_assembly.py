@@ -107,6 +107,27 @@ class Gen3GearboxShaftCfg(AssemblyStageEnvCfg):
     stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='shaft')
 
 
+@configclass
+class Gen3GearboxGearACfg(Gen3GearboxShaftCfg):
+    """Gear A onto the shaft's journal, its keyed bore over the lugs."""
+
+    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='gear_a')
+
+
+@configclass
+class Gen3GearboxGearBCfg(Gen3GearboxShaftCfg):
+    """Gear B onto the post, turned back and forth to find gear A's teeth."""
+
+    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='gear_b', search_turn_rad=0.13)
+
+
+@configclass
+class Gen3GearboxSliderCfg(Gen3GearboxShaftCfg):
+    """The cover into the base's dovetail rail, from 10 cm beyond it, to its stop."""
+
+    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='slider', start_back_m=0.1)
+
+
 class Gen3AssemblyStageEnv(AssemblyStageEnv):
     """A gearbox stage on the Gen3: writes the URDF it imports first."""
 
