@@ -726,11 +726,13 @@ class StageExpert:
         target_pos, target_quat = math_utils.combine_frame_transforms(
             want, want_quat, self.in_part_pos, self.in_part_quat
         )
-        # Backing off: straight up the approach from the command, the fingers open.
+        # Backing off from the command along the fingers, away from the part, the fingers open:
+        # not along the approach, which runs back out of a rail.
         retreating = self.phase == self.RETREAT
-        target_pos = torch.where(
-            retreating.unsqueeze(-1), command_pos + env.approach * 0.01, target_pos
-        )
+        fingers = torch.zeros_like(command_pos)
+        fingers[:, 2] = 1.0
+        back = -math_utils.quat_apply(command_quat, fingers)
+        target_pos = torch.where(retreating.unsqueeze(-1), command_pos + back * 0.01, target_pos)
         target_quat = torch.where(retreating.unsqueeze(-1), command_quat, target_quat)
         joints, off_m = env.arm_step_toward(target_pos, target_quat, 0.004, 0.05, command)
         holding = (self.phase == self.RELEASE) | (self.phase == self.DONE)
