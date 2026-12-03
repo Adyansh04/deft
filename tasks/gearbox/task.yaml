@@ -29,17 +29,21 @@ print: {density_kg_m3: 1240.0, fill: 0.5}
 # The fits, for FDM PLA (0.4 mm nozzle): sliding fits 0.4 mm on the diameter (the journal Ø16 in
 # Ø16.4 bores, the post's Ø35.2 in gear B's Ø35.6, the hex 16 mm across flats in a 16.4 mm socket)
 # with 1 to 1.5 mm chamfers; the thread an external M35 x 4 on the post in the nut's internal M36 x
-# 4, about 0.25 mm of play on each flank; the bayonet's 4 mm lugs in 4.6 mm slots, and gear A's
+# 4, about 0.25 mm of play on each flank, 2 mm lead-ins on both; the bayonet's 4 mm lugs in 4.6 mm slots, and gear A's
 # bore keyed 4.8 mm to pass them; the dovetail 0.3 mm a side; the gears module 2.5, 16 and 24
 # teeth, 0.3 mm over their 50 mm centre distance for backlash, their meeting tooth ends chamfered
-# 0.6 mm so gear B's teeth find gear A's gaps. The tray's pockets are 1 mm larger than their parts.
-# cad/*.step are the parts to print.
+# 0.6 mm so gear B's teeth find gear A's gaps. The tray's pockets are 1 mm larger than their parts,
+# with slots 9 mm deep where the fingertips go down beside a part. cad/*.step are the parts to
+# print.
 parts:
+  # In two pieces, so the post's thread gets a fine signed distance field of its own (0.08 mm cells
+  # against its 0.25 mm of flank play; cad/base.step is the part to print).
   base:
     body: static
     material: pla
     shapes:
-      - {mesh: cad/base.stl, collision: sdf, sdf_resolution: 512, colour: [0.88, 0.88, 0.85]}
+      - {mesh: cad/base_plate.stl, collision: sdf, sdf_resolution: 512, colour: [0.88, 0.88, 0.85]}
+      - {mesh: cad/base_post.stl, collision: sdf, sdf_resolution: 512, colour: [0.88, 0.88, 0.85]}
   tray:
     body: static
     material: pla
@@ -85,10 +89,10 @@ scene:
   fixed:
     base: {xyz: [0.47, 0.13, 0.0]}
     tray: {xyz: [0.45, -0.12, 0.0]}
-  # Every part in its pocket, as it goes on: gears hub up, nut and cap flats across x.
+  # Every part in its pocket, as it goes on: gears hub up, the nut's flats across y, the cap's across x.
   start:
     gear_b: {in: tray, xyz: [-0.065, 0.038, 0.008]}
-    nut: {in: tray, xyz: [0.010, 0.038, 0.008]}
+    nut: {in: tray, xyz: [0.010, 0.038, 0.008], rpy: [0, 0, 90]}
     gear_a: {in: tray, xyz: [0.075, 0.038, 0.008]}
     slider: {in: tray, xyz: [-0.070, -0.038, 0.008]}
     cap: {in: tray, xyz: [-0.010, -0.038, 0.009]}
@@ -101,20 +105,21 @@ scene:
     shaft: {in: base, xyz: [-0.02515, 0.025, 0.007]}
     gear_a: {in: shaft, xyz: [0.0, 0.0, 0.017]}
     gear_b: {in: base, xyz: [0.02515, 0.025, 0.024], rpy: [0, 0, 7.5]}
-    nut: {in: base, xyz: [0.02515, 0.025, 0.048], rpy: [0, 0, 159]}
+    nut: {in: base, xyz: [0.02515, 0.025, 0.048], rpy: [0, 0, 204]}
     cap: {in: shaft, xyz: [0.0, 0.0, 0.041], rpy: [0, 0, -45]}
     slider: {in: base, xyz: [0.020, -0.040, 0.0143]}
 
-# The stages in order (deft_skills' run_stage); tasks/README.md gives the fields. The 2F-85's
-# fingertips reach about 28 mm below the TCP: every grasp keeps them 4 mm or more above the tray
-# and whatever the part lands on. opening_m is each finger's opening from closed. Guided inserts
-# start 2 to 5 mm out of contact and push on in guarded moves.
+# The stages in order (deft_skills' run_stage); tasks/README.md gives the fields. The 2F-85's pads
+# run to 2 mm above its fingertips, which reach 19 mm below the TCP open and 33 mm closed (its
+# URDF): each grasp puts the pads low on the part, the fingertips in the tray's slots and clear of
+# what the part lands on and of the parts beside it. opening_m is each finger's opening from
+# closed. Guided inserts start 2 to 5 mm out of contact and push on in guarded moves.
 stages:
   # Across the round journal, clear of the lugs (fingers along the part's x). The hex would go in
   # at any of its six turns, but gear A turns with the shaft and gear B's mesh is set for this one.
   - name: shaft
     part: shaft
-    grasp: {xyz: [0.0, 0.0, 0.056], rpy: [180, 0, 90], opening_m: 0.015, symmetry: 1}
+    grasp: {xyz: [0.0, 0.0, 0.056], rpy: [180, 0, 90], opening_m: 0.015, width_m: 0.016, symmetry: 1}
     approach_m: 0.03
     release_m: 0.0
     motion: insert
@@ -122,10 +127,10 @@ stages:
       {from_m: 0.018, step_m: 0.003, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
        spiral_m: 0.0005, tries: 6}
     contacts: [[shaft, base], [shaft, tray]]
-  # By the hub, the fingertips 4 mm above the teeth; its keyways pass the shaft's lugs.
+  # Across its teeth, the fingers along y, away from the post; its keyways pass the shaft's lugs.
   - name: gear_a
     part: gear_a
-    grasp: {xyz: [0.0, 0.0, 0.044], rpy: [180, 0, 0], opening_m: 0.020, symmetry: 2}
+    grasp: {xyz: [0.0, 0.0, 0.030], rpy: [180, 0, 0], opening_m: 0.026, width_m: 0.045, symmetry: 2}
     approach_m: 0.03
     release_m: 0.0
     motion: insert
@@ -133,11 +138,12 @@ stages:
       {from_m: 0.039, step_m: 0.003, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
        spiral_m: 0.0005, tries: 6}
     contacts: [[gear_a, shaft], [gear_a, tray]]
-  # Comes down the post; when its teeth stop on gear A's it backs out and turns 1.5 degrees more
+  # Across its teeth, the fingers along y, away from gear A. Comes down the post; when its teeth
+  # stop on gear A's it backs out and turns 1.5 degrees more
   # each try, either way, up to the half tooth (7.5 degrees) that always finds a gap.
   - name: gear_b
     part: gear_b
-    grasp: {xyz: [0.0, 0.0, 0.044], rpy: [180, 0, 0], opening_m: 0.027, symmetry: 2}
+    grasp: {xyz: [0.0, 0.0, 0.026], rpy: [180, 0, 0], opening_m: 0.036, width_m: 0.065, symmetry: 2}
     approach_m: 0.03
     release_m: 0.0
     motion: insert
@@ -145,31 +151,37 @@ stages:
       {from_m: 0.040, step_m: 0.004, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
        spiral_m: 0.0002, turn_deg: 1.5, tries: 10}
     contacts: [[gear_b, base], [gear_b, gear_a], [gear_b, tray]]
-  # Across the flats; 3.4 turns from 0.2 turn above where the thread catches. A half turn would
-  # put the nut 2 mm off its thread: one grasp only.
+  # Across the flats, the fingertips seated above gear A's hub on every turn; 3.75 turns, from 1 mm
+  # above the post's top, where the nut touches nothing. A half turn would put the nut 2 mm off its
+  # thread: one grasp only.
   - name: nut
     part: nut
-    grasp: {xyz: [0.0, 0.0, 0.036], rpy: [180, 0, 90], opening_m: 0.030, symmetry: 1}
+    grasp: {xyz: [0.0, 0.0, 0.031], rpy: [180, 0, 90], opening_m: 0.030, width_m: 0.05, symmetry: 1}
     approach_m: 0.03
     release_m: 0.0
     motion: screw
-    screw: {pitch_m: 0.004, turns: 3.4}
+    screw: {pitch_m: 0.004, turns: 3.75}
+    # Centred on the post to 0.2 mm and turned to the thread's phase 3 mm above where it starts:
+    # the thread takes the nut within its 0.25 mm of radial play only.
+    guide:
+      {from_m: 0.003, step_m: 0.002, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
+       spiral_m: 0.0002, tries: 1}
     contacts: [[nut, base], [nut, gear_b], [nut, tray]]
   # Across its round sides (fingers along the part's y), which keeps the fingers off the nut while
   # it turns; pushed down with its slots on the lugs, then turned 45 degrees clockwise.
   - name: cap
     part: cap
-    grasp: {xyz: [0.0, 0.0, 0.035], rpy: [180, 0, 0], opening_m: 0.020, symmetry: 2}
+    grasp: {xyz: [0.0, 0.0, 0.033], rpy: [180, 0, 0], opening_m: 0.019, width_m: 0.03, symmetry: 2}
     approach_m: 0.03
     release_m: 0.0
     motion: twist
     twist_deg: -45
     contacts: [[cap, shaft], [cap, gear_a], [cap, tray]]
-  # Across the handle; brought to 90 mm beyond its stop along the base's +x, past the rail's open
-  # end, and pushed along the rail to the stop.
+  # Across the handle, the fingertips 2 mm above the base's top; brought to 90 mm beyond its stop
+  # along the base's +x, past the rail's open end, and pushed along the rail to the stop.
   - name: slider
     part: slider
-    grasp: {xyz: [0.0, 0.0, 0.042], rpy: [180, 0, 0], opening_m: 0.020, symmetry: 1}
+    grasp: {xyz: [0.0, 0.0, 0.042], rpy: [180, 0, 0], opening_m: 0.022, width_m: 0.03, symmetry: 1}
     approach_m: 0.09
     approach_axis: [1, 0, 0]
     release_m: 0.0
@@ -188,3 +200,4 @@ preview:
     base: {eye: [0.64, -0.02, 0.2], target: [0.47, 0.13, 0.035]}
     base_side: {eye: [0.47, -0.12, 0.1], target: [0.47, 0.13, 0.04]}
     tray: {eye: [0.62, -0.32, 0.26], target: [0.45, -0.12, 0.0]}
+    nut_pocket: {eye: [0.56, -0.03, 0.07], target: [0.46, -0.082, 0.018]}
