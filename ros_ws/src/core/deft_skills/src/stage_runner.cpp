@@ -457,8 +457,9 @@ std::expected<double, std::string> StageRunner::check(const Stage & stage) const
         stage.goal_tolerance_m > 0.0 ? stage.goal_tolerance_m : settings_.goal_tolerance_m;
     const double tolerance_rad =
         stage.goal_tolerance_rad > 0.0 ? stage.goal_tolerance_rad : settings_.goal_tolerance_rad;
-    // A part with no symmetry about its axis (a plug) must end turned right even when inserted.
-    const bool aligned = stage.symmetry == 1 || turns;
+    // A part with no symmetry about its axis (a plug) must end turned right even when inserted;
+    // a screwed part's turn at its height is its thread's, so its position says it all.
+    const bool aligned = stage.motion != StageMotion::kScrew && (stage.symmetry == 1 || turns);
     if (error_m > tolerance_m || tilt_rad > tolerance_rad
         || (aligned && std::abs(yaw_rad) > tolerance_rad))
     {
