@@ -38,10 +38,11 @@ gripper_controller:
     # How close to the target counts as reached, in rad of the knuckle (about 1 mm of opening).
     goal_tolerance: 0.01
     # Fingers stopped on an object are a grasp, not a failure: slower than the threshold (rad/s)
-    # for stall_timeout (s) ends the goal.
+    # for stall_timeout (s) ends the goal. Pads held on a part still jitter some 0.02 rad/s in
+    # Isaac Sim; free, the knuckle closes at about 0.5 rad/s.
     allow_stalling: true
     stall_timeout: 1.0
-    stall_velocity_threshold: 0.01
+    stall_velocity_threshold: 0.05
 
 # Guarded moves (deft_controllers): the tool along a line until a force condition holds. Loaded
 # inactive; it takes the arm's position commands over from arm_controller for a move.
