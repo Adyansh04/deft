@@ -6,9 +6,11 @@
 #include <string>
 #include <vector>
 
+#include <control_msgs/msg/joint_trajectory_controller_state.hpp>
 #include <controller_interface/controller_interface.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
+#include <realtime_tools/realtime_publisher.hpp>
 #include <realtime_tools/realtime_server_goal_handle.hpp>
 #include <realtime_tools/realtime_thread_safe_box.hpp>
 
@@ -30,7 +32,8 @@ namespace deft_controllers
  * either kind runs at a time and the next is refused until it ends; a cancel brings the tool to
  * rest under the caps. A guarded move that ends at its distance or on a condition succeeds, a
  * screw that seats succeeds, a fault or a stuck screw aborts, and the result's outcome says
- * which.
+ * which. Active, it publishes on `~/controller_state` what it commands each joint
+ * (`reference`) and where each joint is (`feedback`), as the joint trajectory controller does.
  *
  * Parameters, in the robot's controllers.yaml (deft_controllers' README lists them):
  * `joints`, `base_link`, `tip_link` and the caps and tuning of GuardedMotionLimits.
@@ -110,6 +113,10 @@ private:
     ScrewAction::Feedback::SharedPtr screw_feedback_;
     int feedback_every_{10};
     int cycles_{0};
+    // What the joints are commanded to and where they are, for a recorder of the commands.
+    std::unique_ptr<realtime_tools::RealtimePublisher<control_msgs::msg::JointTrajectoryControllerState>>
+        state_publisher_;
+    control_msgs::msg::JointTrajectoryControllerState state_;
 };
 
 }  // namespace deft_controllers

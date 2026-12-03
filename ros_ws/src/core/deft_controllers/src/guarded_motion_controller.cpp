@@ -236,6 +236,12 @@ controller_interface::CallbackReturn GuardedMotionController::on_configure(
 
     positions_.assign(joints_.size(), kNoReading);
     efforts_.assign(joints_.size(), kNoReading);
+    state_publisher_ = std::make_unique<
+        realtime_tools::RealtimePublisher<control_msgs::msg::JointTrajectoryControllerState>>(
+        node, "~/controller_state", rclcpp::SystemDefaultsQoS());
+    state_.joint_names = joints_;
+    state_.reference.positions.assign(joints_.size(), 0.0);
+    state_.feedback.positions.assign(joints_.size(), 0.0);
     feedback_every_ = std::max(
         1,
         static_cast<int>(std::lround(static_cast<double>(get_update_rate()) / feedback_rate_hz)));
@@ -325,7 +331,7 @@ controller_interface::CallbackReturn GuardedMotionController::on_deactivate(
 }
 
 controller_interface::return_type GuardedMotionController::update(
-    const rclcpp::Time & /*time*/, const rclcpp::Duration & /*period*/)
+    const rclcpp::Time & time, const rclcpp::Duration & /*period*/)
 {
     RealtimeGoalHandlePtr goal;
     rt_goal_.try_get([&goal](const RealtimeGoalHandlePtr & stored) { goal = stored; });
@@ -355,7 +361,12 @@ controller_interface::return_type GuardedMotionController::update(
     {
         // A write the interface refuses this cycle leaves the last command in place.
         (void)command_interfaces_[i].set_value(command[i]);
+        state_.reference.positions[i] = command[i];
+        state_.feedback.positions[i] = positions_[i];
     }
+    state_.header.stamp = time;
+    // Skipped while the last one is still going out: the publisher's thread never blocks this loop.
+    (void)state_publisher_->try_publish(state_);
 
     if (running_)
     {

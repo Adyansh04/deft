@@ -60,6 +60,10 @@ condition, the travel and the wrench at the stop in the result; a cancel brings 
 under the caps; a fault aborts. Feedback at `feedback_rate_hz`: the travel and the force against
 the motion.
 
+`~/controller_state` (`control_msgs/JointTrajectoryControllerState`): while the controller is
+active, what it commands each joint (`reference`) and where each joint is (`feedback`), as the
+joint trajectory controller publishes them, so a recorder takes the commands from whichever runs.
+
 ### Screws
 
 `~/screw` (`deft_msgs/action/ScrewMove`) turns the held part along a thread about the part's own
