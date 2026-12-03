@@ -1,8 +1,9 @@
 """Turns episodes from run_stage_expert.py (numpy files) into a LeRobot dataset like the stack's.
 
 The dataset takes its features from one the stack recorded (``--like``), so the two merge: joint
-positions and efforts as ``observation.state``, the commanded joints as ``action``, the wrist
-camera as ``observation.images.wrist`` at 15 frames a second. Runs in LeRobot's environment:
+positions and efforts as ``observation.state``, the commanded joints as ``action`` (the
+gripper's measured opening, as the stack records it), the wrist camera as
+``observation.images.wrist`` at 15 frames a second. Runs in LeRobot's environment:
 
     /opt/lerobot-venv/bin/python /deft/lab/episodes_to_lerobot.py \\
         --episodes /deft/data/lab/episodes/shaft --root /deft/data/lerobot/lab-gearbox-shaft \\
@@ -49,11 +50,14 @@ def main() -> None:
     for path in files:
         episode = np.load(path)
         text = str(episode['task'])
+        action = episode['action'].copy()
+        # The stack's gripper controller publishes no command: its measured opening stands in.
+        action[:, -1] = episode['state'][:, action.shape[1] - 1]
         for t in range(len(episode['action'])):
             dataset.add_frame(
                 {
                     'observation.state': episode['state'][t],
-                    'action': episode['action'][t],
+                    'action': action[t],
                     'observation.images.wrist': episode['wrist'][t],
                     'task': text,
                 }
