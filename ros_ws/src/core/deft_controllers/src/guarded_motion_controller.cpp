@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <controller_interface/controller_interface.hpp>
+#include <geometry_msgs/msg/wrench.hpp>
 #include <hardware_interface/types/hardware_interface_type_values.hpp>
 #include <lifecycle_msgs/msg/state.hpp>
 #include <pluginlib/class_list_macros.hpp>
@@ -30,6 +31,7 @@ namespace
 {
 
 using Action = deft_msgs::action::GuardedMove;
+using ScrewAction = deft_msgs::action::ScrewMove;
 using ConditionMsg = deft_msgs::msg::GuardCondition;
 
 // The action's constants are the core's enums, so the control loop passes them on unchanged.
@@ -42,6 +44,35 @@ static_assert(
     == ConditionMsg::FORCE_AGAINST_MOTION);
 static_assert(static_cast<std::uint8_t>(GuardSignal::kForceNorm) == ConditionMsg::FORCE_NORM);
 static_assert(static_cast<std::uint8_t>(GuardSignal::kTorqueNorm) == ConditionMsg::TORQUE_NORM);
+static_assert(static_cast<std::uint8_t>(ScrewPhase::kContact) == 0);
+static_assert(static_cast<std::uint8_t>(ScrewPhase::kBackspin) == 1);
+static_assert(static_cast<std::uint8_t>(ScrewPhase::kRunDown) == 2);
+static_assert(static_cast<std::uint8_t>(ScrewPhase::kBackOff) == 3);
+
+std::uint8_t screwOutcome(GuardedOutcome outcome)
+{
+    switch (outcome)
+    {
+        case GuardedOutcome::kSeated:
+            return ScrewAction::Result::SEATED;
+        case GuardedOutcome::kStuck:
+            return ScrewAction::Result::STUCK;
+        case GuardedOutcome::kCanceled:
+            return ScrewAction::Result::CANCELED;
+        default:
+            return ScrewAction::Result::FAULTED;
+    }
+}
+
+void fillWrench(const GuardedResult & result, geometry_msgs::msg::Wrench & wrench)
+{
+    wrench.force.x = result.wrench(0);
+    wrench.force.y = result.wrench(1);
+    wrench.force.z = result.wrench(2);
+    wrench.torque.x = result.wrench(3);
+    wrench.torque.y = result.wrench(4);
+    wrench.torque.z = result.wrench(5);
+}
 
 // How often a goal's result and feedback go out from the action server's side.
 constexpr auto kGoalPeriod = std::chrono::milliseconds(20);
@@ -74,6 +105,18 @@ controller_interface::CallbackReturn GuardedMotionController::on_init()
         auto_declare<double>("orientation_gain", defaults.orientation_gain);
         auto_declare<double>("nullspace_gain", defaults.nullspace_gain);
         auto_declare<double>("damping", defaults.damping);
+        auto_declare<double>("screw_force_n", defaults.screw_force_n);
+        auto_declare<double>("screw_turn_rate_rad_s", defaults.screw_turn_rate_rad_s);
+        auto_declare<double>("screw_lateral_stiffness_n_m", defaults.screw_lateral_stiffness_n_m);
+        auto_declare<double>("screw_torque_nm", defaults.screw_torque_nm);
+        auto_declare<double>("screw_max_turn_rate_rad_s", defaults.screw_max_turn_rate_rad_s);
+        auto_declare<double>(
+            "screw_turn_acceleration_rad_s2", defaults.screw_turn_acceleration_rad_s2);
+        auto_declare<double>("screw_admittance_m_s_per_n", defaults.screw_admittance_m_s_per_n);
+        auto_declare<double>("screw_max_speed_m_s", defaults.screw_max_speed_m_s);
+        auto_declare<double>("screw_max_offset_m", defaults.screw_max_offset_m);
+        auto_declare<double>("screw_approach_m", defaults.screw_approach_m);
+        auto_declare<int>("screw_tries", defaults.screw_tries);
         auto_declare<double>("feedback_rate_hz", 50.0);
     }
     catch (const std::exception & error)
@@ -144,6 +187,20 @@ controller_interface::CallbackReturn GuardedMotionController::on_configure(
     limits.orientation_gain = node->get_parameter("orientation_gain").as_double();
     limits.nullspace_gain = node->get_parameter("nullspace_gain").as_double();
     limits.damping = node->get_parameter("damping").as_double();
+    limits.screw_force_n = node->get_parameter("screw_force_n").as_double();
+    limits.screw_turn_rate_rad_s = node->get_parameter("screw_turn_rate_rad_s").as_double();
+    limits.screw_lateral_stiffness_n_m =
+        node->get_parameter("screw_lateral_stiffness_n_m").as_double();
+    limits.screw_torque_nm = node->get_parameter("screw_torque_nm").as_double();
+    limits.screw_max_turn_rate_rad_s = node->get_parameter("screw_max_turn_rate_rad_s").as_double();
+    limits.screw_turn_acceleration_rad_s2 =
+        node->get_parameter("screw_turn_acceleration_rad_s2").as_double();
+    limits.screw_admittance_m_s_per_n =
+        node->get_parameter("screw_admittance_m_s_per_n").as_double();
+    limits.screw_max_speed_m_s = node->get_parameter("screw_max_speed_m_s").as_double();
+    limits.screw_max_offset_m = node->get_parameter("screw_max_offset_m").as_double();
+    limits.screw_approach_m = node->get_parameter("screw_approach_m").as_double();
+    limits.screw_tries = static_cast<int>(node->get_parameter("screw_tries").as_int());
     const double feedback_rate_hz = node->get_parameter("feedback_rate_hz").as_double();
     if (!(feedback_rate_hz > 0.0))
     {
@@ -193,6 +250,20 @@ controller_interface::CallbackReturn GuardedMotionController::on_configure(
         },
         [this](std::shared_ptr<GoalHandle> goal) { return onCancel(goal); },
         [this](std::shared_ptr<GoalHandle> goal) { onAccepted(goal); });
+    screw_result_ = std::make_shared<ScrewAction::Result>();
+    screw_result_->message.reserve(kMessageCapacity);
+    screw_feedback_ = std::make_shared<ScrewAction::Feedback>();
+    screw_server_ = rclcpp_action::create_server<ScrewAction>(
+        node,
+        "~/screw",
+        [this](
+            const rclcpp_action::GoalUUID & /*uuid*/,
+            std::shared_ptr<const ScrewAction::Goal> goal) { return onScrewGoal(goal); },
+        [this](std::shared_ptr<ScrewGoalHandle> /*goal*/) {
+            cancel_requested_ = true;
+            return rclcpp_action::CancelResponse::ACCEPT;
+        },
+        [this](std::shared_ptr<ScrewGoalHandle> goal) { onScrewAccepted(goal); });
     return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -223,6 +294,8 @@ controller_interface::CallbackReturn GuardedMotionController::on_activate(
     motion_->hold(hold);
     running_.reset();
     started_ = nullptr;
+    running_screw_.reset();
+    started_screw_ = nullptr;
     cancel_requested_ = false;
     return controller_interface::CallbackReturn::SUCCESS;
 }
@@ -238,7 +311,15 @@ controller_interface::CallbackReturn GuardedMotionController::on_deactivate(
         running_->setAborted(result_);
         running_.reset();
     }
+    if (running_screw_)
+    {
+        screw_result_->outcome = ScrewAction::Result::FAULTED;
+        screw_result_->message = "The controller was deactivated";
+        running_screw_->setAborted(screw_result_);
+        running_screw_.reset();
+    }
     rt_goal_.set(nullptr);
+    rt_screw_.set(nullptr);
     goal_active_ = false;
     return controller_interface::CallbackReturn::SUCCESS;
 }
@@ -252,7 +333,13 @@ controller_interface::return_type GuardedMotionController::update(
     {
         startGoal(goal);
     }
-    if (running_ && cancel_requested_.exchange(false))
+    RealtimeScrewHandlePtr screw;
+    rt_screw_.try_get([&screw](const RealtimeScrewHandlePtr & stored) { screw = stored; });
+    if (screw && screw.get() != started_screw_)
+    {
+        startScrew(screw);
+    }
+    if ((running_ || running_screw_) && cancel_requested_.exchange(false))
     {
         motion_->cancel();
     }
@@ -283,6 +370,24 @@ controller_interface::return_type GuardedMotionController::update(
             running_->trySetFeedback([travelled, force](Action::Feedback & feedback) {
                 feedback.travelled_m = travelled;
                 feedback.force_against_motion_n = force;
+            });
+        }
+    }
+    if (running_screw_)
+    {
+        if (const auto result = motion_->takeResult())
+        {
+            reportScrew(*result);
+        }
+        else if (++cycles_ % feedback_every_ == 0)
+        {
+            const ScrewProgress progress = motion_->screwProgress();
+            const double force = motion_->forceAgainstMotion();
+            running_screw_->trySetFeedback([progress, force](ScrewAction::Feedback & feedback) {
+                feedback.phase = static_cast<std::uint8_t>(progress.phase);
+                feedback.turned_rad = progress.turned_rad;
+                feedback.advanced_m = progress.advanced_m;
+                feedback.axial_force_n = force;
             });
         }
     }
@@ -380,12 +485,7 @@ void GuardedMotionController::report(const GuardedResult & result) noexcept
     result_->outcome = static_cast<std::uint8_t>(result.outcome);
     result_->condition = result.condition;
     result_->travelled_m = result.travelled_m;
-    result_->wrench.force.x = result.wrench(0);
-    result_->wrench.force.y = result.wrench(1);
-    result_->wrench.force.z = result.wrench(2);
-    result_->wrench.torque.x = result.wrench(3);
-    result_->wrench.torque.y = result.wrench(4);
-    result_->wrench.torque.z = result.wrench(5);
+    fillWrench(result, result_->wrench);
     // Within the capacity reserved at configure: no allocation.
     result_->message.assign(result.message);
     switch (result.outcome)
@@ -398,11 +498,93 @@ void GuardedMotionController::report(const GuardedResult & result) noexcept
             running_->setCanceled(result_);
             break;
         case GuardedOutcome::kFaulted:
+        case GuardedOutcome::kSeated:
+        case GuardedOutcome::kStuck:
             running_->setAborted(result_);
             break;
     }
     running_.reset();
     rt_goal_.try_set([](RealtimeGoalHandlePtr & stored) { stored.reset(); });
+    goal_active_ = false;
+}
+
+rclcpp_action::GoalResponse GuardedMotionController::onScrewGoal(
+    const std::shared_ptr<const ScrewAction::Goal> & /*goal*/)
+{
+    const auto logger = get_node()->get_logger();
+    if (get_lifecycle_state().id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+    {
+        RCLCPP_WARN(logger, "Screw refused: the controller is not active");
+        return rclcpp_action::GoalResponse::REJECT;
+    }
+    if (goal_active_.exchange(true))
+    {
+        RCLCPP_WARN(logger, "Screw refused: another goal is running");
+        return rclcpp_action::GoalResponse::REJECT;
+    }
+    return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+}
+
+void GuardedMotionController::onScrewAccepted(const std::shared_ptr<ScrewGoalHandle> & goal)
+{
+    cancel_requested_ = false;
+    auto handle = goal;
+    auto rt_goal = std::make_shared<RealtimeScrewHandle>(handle, screw_result_, screw_feedback_);
+    rt_goal->execute();
+    rt_screw_.set([rt_goal](RealtimeScrewHandlePtr & stored) { stored = rt_goal; });
+    screw_timer_.reset();
+    screw_timer_ =
+        get_node()->create_wall_timer(kGoalPeriod, [rt_goal] { rt_goal->runNonRealtime(); });
+}
+
+void GuardedMotionController::startScrew(const RealtimeScrewHandlePtr & goal) noexcept
+{
+    started_screw_ = goal.get();
+    running_screw_ = goal;
+    cycles_ = 0;
+    const auto request_msg = goal->gh_->get_goal();
+    const auto & request = *request_msg;
+    const ScrewGoal screw{
+        .axis = Eigen::Vector3d(request.axis.x, request.axis.y, request.axis.z),
+        .pitch_m = request.pitch_m,
+        .right_handed = request.right_handed,
+        .max_turns = request.max_turns,
+        .axial_force_n = request.axial_force_n,
+        .turn_rate_rad_s = request.turn_rate_rad_s,
+        .lateral_stiffness_n_m = request.lateral_stiffness_n_m,
+        .torque_nm = request.torque_nm,
+        .backspin_rad = request.backspin_rad};
+    if (const auto refused = motion_->startScrew(screw))
+    {
+        GuardedResult result;
+        result.outcome = GuardedOutcome::kFaulted;
+        result.message = *refused;
+        reportScrew(result);
+    }
+}
+
+void GuardedMotionController::reportScrew(const GuardedResult & result) noexcept
+{
+    screw_result_->outcome = screwOutcome(result.outcome);
+    screw_result_->turned_rad = result.turned_rad;
+    screw_result_->advanced_m = result.travelled_m;
+    fillWrench(result, screw_result_->wrench);
+    // Within the capacity reserved at configure: no allocation.
+    screw_result_->message.assign(result.message);
+    switch (result.outcome)
+    {
+        case GuardedOutcome::kSeated:
+            running_screw_->setSucceeded(screw_result_);
+            break;
+        case GuardedOutcome::kCanceled:
+            running_screw_->setCanceled(screw_result_);
+            break;
+        default:
+            running_screw_->setAborted(screw_result_);
+            break;
+    }
+    running_screw_.reset();
+    rt_screw_.try_set([](RealtimeScrewHandlePtr & stored) { stored.reset(); });
     goal_active_ = false;
 }
 

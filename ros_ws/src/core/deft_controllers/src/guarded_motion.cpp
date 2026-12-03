@@ -39,6 +39,24 @@ using JointSquare = Eigen::Matrix<
     WrenchEstimator::kMaxJoints,
     WrenchEstimator::kMaxJoints>;
 
+constexpr double kTwoPi = 2.0 * std::numbers::pi;
+// A screw touches the thread once the force along its axis reaches this share of the goal's.
+constexpr double kContactShare = 0.7;
+// A backspin that lets the part drop by this share of a pitch has passed the thread's start.
+constexpr double kDropShare = 0.25;
+// A run-down checks its advance every eighth of a turn: below this share of the thread's
+// advance it has stalled.
+constexpr double kCheckRad = std::numbers::pi / 4.0;
+constexpr double kStallShare = 0.5;
+// A run-down that stops before half a turn, or having advanced less than this share of the
+// thread's advance, is a jam, not a seat.
+constexpr double kMinRunDownRad = std::numbers::pi;
+constexpr double kSeatShare = 0.5;
+// A back-off turns a quarter turn the unscrew way.
+constexpr double kBackOffRad = std::numbers::pi / 2.0;
+// A joint whose axis is this parallel to the screw's turns the tool about it: a wrist roll.
+constexpr double kParallel = 0.99;
+
 void requirePositive(double value, const char * what)
 {
     if (!std::isfinite(value) || value <= 0.0)
@@ -72,9 +90,23 @@ void checkLimits(const GuardedMotionLimits & limits)
     requireNonNegative(limits.orientation_gain, "orientation_gain");
     requireNonNegative(limits.nullspace_gain, "nullspace_gain");
     requireNonNegative(limits.damping, "damping");
+    requirePositive(limits.screw_force_n, "screw_force_n");
+    requirePositive(limits.screw_turn_rate_rad_s, "screw_turn_rate_rad_s");
+    requirePositive(limits.screw_lateral_stiffness_n_m, "screw_lateral_stiffness_n_m");
+    requirePositive(limits.screw_torque_nm, "screw_torque_nm");
+    requirePositive(limits.screw_max_turn_rate_rad_s, "screw_max_turn_rate_rad_s");
+    requirePositive(limits.screw_turn_acceleration_rad_s2, "screw_turn_acceleration_rad_s2");
+    requirePositive(limits.screw_admittance_m_s_per_n, "screw_admittance_m_s_per_n");
+    requirePositive(limits.screw_max_speed_m_s, "screw_max_speed_m_s");
+    requirePositive(limits.screw_max_offset_m, "screw_max_offset_m");
+    requirePositive(limits.screw_approach_m, "screw_approach_m");
     if (limits.debounce_cycles < 1)
     {
         throw std::invalid_argument("debounce_cycles must be at least 1");
+    }
+    if (limits.screw_tries < 0)
+    {
+        throw std::invalid_argument("screw_tries must not be negative");
     }
 }
 
@@ -134,7 +166,8 @@ GuardedMotion::GuardedMotion(
     command_kdl_ = KDL::JntArray(n);
     jac_ = KDL::Jacobian(n);
     command_rad_.assign(n, 0.0);
-    start_rad_.assign(n, 0.0);
+    posture_rad_.assign(n, 0.0);
+    posture_rate_rad_s_.assign(n, 0.0);
 
     profile_ = std::make_unique<ruckig::Ruckig<1>>(limits_.cycle_s);
     // A first-order low-pass, discretised exactly for the control period.
@@ -156,6 +189,7 @@ void GuardedMotion::hold(std::span<const double> positions_rad) noexcept
         command_rad_[i] = positions_rad[i];
     }
     phase_ = Phase::kHolding;
+    screwing_ = false;
     // The arm may have moved since the last move, so its bias is stale.
     has_bias_ = false;
     pending_ = GuardedResult{};
@@ -224,7 +258,8 @@ std::optional<const char *> GuardedMotion::start(
     for (std::size_t i = 0; i < joints(); ++i)
     {
         command_kdl_(static_cast<unsigned int>(i)) = command_rad_[i];
-        start_rad_[i] = command_rad_[i];
+        posture_rad_[i] = command_rad_[i];
+        posture_rate_rad_s_[i] = 0.0;
     }
     fk_->JntToCart(command_kdl_, line_start_);
 
@@ -243,6 +278,93 @@ std::optional<const char *> GuardedMotion::start(
         tare_cycles_ = 0;
         phase_ = Phase::kTaring;
     }
+    return std::nullopt;
+}
+
+std::optional<const char *> GuardedMotion::startScrew(const ScrewGoal & goal) noexcept
+{
+    if (busy())
+    {
+        return "A guarded move is already running";
+    }
+    const double length = goal.axis.norm();
+    if (!std::isfinite(length) || length < 1e-9)
+    {
+        return "The screw's axis has no length";
+    }
+    if (!std::isfinite(goal.pitch_m) || goal.pitch_m <= 0.0)
+    {
+        return "The screw's pitch must be positive";
+    }
+    if (!std::isfinite(goal.max_turns) || goal.max_turns <= 0.0)
+    {
+        return "The screw's most turns must be positive";
+    }
+    for (const double value :
+         {goal.axial_force_n,
+          goal.turn_rate_rad_s,
+          goal.lateral_stiffness_n_m,
+          goal.torque_nm,
+          goal.backspin_rad})
+    {
+        if (!std::isfinite(value) || value < 0.0)
+        {
+            return "A screw's force, rate, stiffness, torque or backspin is negative or not finite";
+        }
+    }
+
+    direction_ = goal.axis / length;
+    screw_ = Screw{};
+    auto & resolved = screw_.goal;
+    resolved = goal;
+    resolved.axis = direction_;
+    const auto or_default = [](double value, double fallback) {
+        return value > 0.0 ? value : fallback;
+    };
+    resolved.axial_force_n = or_default(goal.axial_force_n, limits_.screw_force_n);
+    resolved.turn_rate_rad_s = std::min(
+        or_default(goal.turn_rate_rad_s, limits_.screw_turn_rate_rad_s),
+        limits_.screw_max_turn_rate_rad_s);
+    resolved.lateral_stiffness_n_m =
+        or_default(goal.lateral_stiffness_n_m, limits_.screw_lateral_stiffness_n_m);
+    resolved.torque_nm = or_default(goal.torque_nm, limits_.screw_torque_nm);
+    resolved.backspin_rad = or_default(goal.backspin_rad, kTwoPi);
+    screw_.sign = goal.right_handed ? 1.0 : -1.0;
+
+    for (std::size_t i = 0; i < joints(); ++i)
+    {
+        command_kdl_(static_cast<unsigned int>(i)) = command_rad_[i];
+        posture_rad_[i] = command_rad_[i];
+        posture_rate_rad_s_[i] = 0.0;
+    }
+    fk_->JntToCart(command_kdl_, line_start_);
+    jacobian_->JntToJac(command_kdl_, jac_);
+    // A revolute joint's column turns the tool about the joint's axis; a prismatic one's has none.
+    for (std::size_t i = joints(); i-- > 0;)
+    {
+        const double along = jac_.data.col(static_cast<Eigen::Index>(i)).tail<3>().dot(direction_);
+        if (std::abs(along) > kParallel)
+        {
+            screw_.roll_joint = static_cast<int>(i);
+            screw_.roll_ratio = 1.0 / along;
+            screw_.roll_start_rad = command_rad_[i];
+            break;
+        }
+    }
+    enterScrewPhase(ScrewPhase::kContact);
+    screwing_ = true;
+
+    // The line's profile stays idle, so travelled() reads zero.
+    input_.current_position = {0.0};
+    input_.current_velocity = {0.0};
+    elapsed_s_ = 0.0;
+    cancelled_ = false;
+    pending_ = GuardedResult{};
+    result_.reset();
+    filtered_.setZero();
+    tare_sum_.setZero();
+    tare_cycles_ = 0;
+    phase_ = Phase::kTaring;
     return std::nullopt;
 }
 
@@ -277,6 +399,11 @@ std::optional<GuardedResult> GuardedMotion::takeResult() noexcept
 double GuardedMotion::forceAgainstMotion() const noexcept
 {
     return signal(GuardSignal::kForceAgainstMotion);
+}
+
+ScrewProgress GuardedMotion::screwProgress() const noexcept
+{
+    return {.phase = screw_.phase, .turned_rad = screw_.turn_rad, .advanced_m = screw_.advance_m};
 }
 
 std::span<const double> GuardedMotion::step(
@@ -328,6 +455,11 @@ std::span<const double> GuardedMotion::step(
         }
     }
 
+    if (screwing_)
+    {
+        stepScrew();
+        return command_rad_;
+    }
     if (phase_ == Phase::kMoving)
     {
         if (const int held = heldCondition(); held >= 0)
@@ -364,9 +496,18 @@ void GuardedMotion::finish(GuardedOutcome outcome, const char * message) noexcep
 {
     pending_.outcome = outcome;
     pending_.message = message;
-    pending_.travelled_m = input_.current_position[0];
+    if (screwing_)
+    {
+        pending_.travelled_m = screw_.advance_m;
+        pending_.turned_rad = screw_.turn_rad;
+    }
+    else
+    {
+        pending_.travelled_m = input_.current_position[0];
+    }
     result_ = pending_;
     phase_ = Phase::kHolding;
+    screwing_ = false;
 }
 
 void GuardedMotion::fault(const char * message) noexcept
@@ -397,6 +538,17 @@ ruckig::Result GuardedMotion::advanceProfile() noexcept
 
 bool GuardedMotion::followLine() noexcept
 {
+    const double travel = input_.current_position[0];
+    KDL::Frame target = line_start_;
+    target.p = line_start_.p + KDL::Vector(direction_.x(), direction_.y(), direction_.z()) * travel;
+    Eigen::Matrix<double, 6, 1> feedforward = Eigen::Matrix<double, 6, 1>::Zero();
+    feedforward.head<3>() = direction_ * input_.current_velocity[0];
+    return trackPose(target, feedforward);
+}
+
+bool GuardedMotion::trackPose(
+    const KDL::Frame & target, const Eigen::Matrix<double, 6, 1> & feedforward) noexcept
+{
     const std::size_t n = joints();
     const auto size = static_cast<Eigen::Index>(n);
     for (std::size_t i = 0; i < n; ++i)
@@ -407,15 +559,11 @@ bool GuardedMotion::followLine() noexcept
     fk_->JntToCart(command_kdl_, now);
     jacobian_->JntToJac(command_kdl_, jac_);
 
-    const double travel = input_.current_position[0];
-    KDL::Frame target = line_start_;
-    target.p = line_start_.p + KDL::Vector(direction_.x(), direction_.y(), direction_.z()) * travel;
     const KDL::Twist error = KDL::diff(now, target);
-    Eigen::Matrix<double, 6, 1> twist;
-    twist.head<3>() =
-        direction_ * input_.current_velocity[0]
-        + limits_.position_gain * Eigen::Vector3d(error.vel.x(), error.vel.y(), error.vel.z());
-    twist.tail<3>() =
+    Eigen::Matrix<double, 6, 1> twist = feedforward;
+    twist.head<3>() +=
+        limits_.position_gain * Eigen::Vector3d(error.vel.x(), error.vel.y(), error.vel.z());
+    twist.tail<3>() +=
         limits_.orientation_gain * Eigen::Vector3d(error.rot.x(), error.rot.y(), error.rot.z());
 
     // Damped least squares: qdot = J^T (J J^T + d^2 I)^-1 twist.
@@ -435,7 +583,8 @@ bool GuardedMotion::followLine() noexcept
         for (std::size_t i = 0; i < n; ++i)
         {
             pull(static_cast<Eigen::Index>(i)) =
-                limits_.nullspace_gain * (start_rad_[i] - command_rad_[i]);
+                posture_rate_rad_s_[i]
+                + (limits_.nullspace_gain * (posture_rad_[i] - command_rad_[i]));
         }
         velocity += projector * pull;
     }
@@ -461,6 +610,203 @@ bool GuardedMotion::followLine() noexcept
         command_rad_[i] += velocity(static_cast<Eigen::Index>(i)) * limits_.cycle_s;
     }
     return true;
+}
+
+void GuardedMotion::enterScrewPhase(ScrewPhase phase) noexcept
+{
+    auto & screw = screw_;
+    screw.phase = phase;
+    screw.phase_turn_rad = screw.turn_rad;
+    screw.phase_advance_m = screw.advance_m;
+    screw.contact_cycles = 0;
+    screw.resist_cycles = 0;
+    if (phase == ScrewPhase::kRunDown)
+    {
+        screw.run_turn_rad = screw.turn_rad;
+        screw.run_advance_m = screw.advance_m;
+        screw.check_turn_rad = screw.turn_rad;
+        screw.check_advance_m = screw.advance_m;
+    }
+}
+
+void GuardedMotion::endScrew(GuardedOutcome outcome, const char * message) noexcept
+{
+    pending_.outcome = outcome;
+    pending_.message = message;
+    phase_ = Phase::kStopping;
+}
+
+void GuardedMotion::stepScrew() noexcept
+{
+    auto & screw = screw_;
+    const ScrewGoal & goal = screw.goal;
+    const double cycle_s = limits_.cycle_s;
+    // What the arm exerts: along the axis it presses the part on, about it it drives the part
+    // the way that advances it.
+    const double pressing_n = filtered_.head<3>().dot(direction_);
+    const Eigen::Vector3d across_n = filtered_.head<3>() - direction_ * pressing_n;
+    const double torque_nm = screw.sign * filtered_.tail<3>().dot(direction_);
+
+    if (phase_ == Phase::kMoving)
+    {
+        switch (screw.phase)
+        {
+            case ScrewPhase::kContact:
+                screw.contact_cycles =
+                    pressing_n >= kContactShare * goal.axial_force_n ? screw.contact_cycles + 1 : 0;
+                if (screw.contact_cycles >= limits_.debounce_cycles)
+                {
+                    enterScrewPhase(ScrewPhase::kBackspin);
+                }
+                else if (screw.advance_m - screw.phase_advance_m > limits_.screw_approach_m)
+                {
+                    endScrew(GuardedOutcome::kStuck, "The part met no thread within the approach");
+                }
+                break;
+            case ScrewPhase::kBackspin:
+                screw.phase_advance_m = std::min(screw.phase_advance_m, screw.advance_m);
+                if (screw.advance_m - screw.phase_advance_m >= kDropShare * goal.pitch_m
+                    || screw.phase_turn_rad - screw.turn_rad >= goal.backspin_rad)
+                {
+                    enterScrewPhase(ScrewPhase::kRunDown);
+                }
+                break;
+            case ScrewPhase::kRunDown:
+            {
+                screw.resist_cycles = torque_nm >= goal.torque_nm ? screw.resist_cycles + 1 : 0;
+                bool stopped = screw.resist_cycles >= limits_.debounce_cycles;
+                const double since_check_rad = screw.turn_rad - screw.check_turn_rad;
+                if (since_check_rad >= kCheckRad)
+                {
+                    const double thread_m = goal.pitch_m * since_check_rad / kTwoPi;
+                    stopped =
+                        stopped || screw.advance_m - screw.check_advance_m < kStallShare * thread_m;
+                    screw.check_turn_rad = screw.turn_rad;
+                    screw.check_advance_m = screw.advance_m;
+                }
+                const double turned_rad = screw.turn_rad - screw.run_turn_rad;
+                const double advanced_m = screw.advance_m - screw.run_advance_m;
+                if (stopped)
+                {
+                    if (turned_rad >= kMinRunDownRad
+                        && advanced_m >= kSeatShare * goal.pitch_m * turned_rad / kTwoPi)
+                    {
+                        endScrew(GuardedOutcome::kSeated, "");
+                    }
+                    else
+                    {
+                        enterScrewPhase(ScrewPhase::kBackOff);
+                    }
+                }
+                else if (turned_rad >= goal.max_turns * kTwoPi)
+                {
+                    endScrew(
+                        GuardedOutcome::kStuck, "The part turned its most turns without seating");
+                }
+                break;
+            }
+            case ScrewPhase::kBackOff:
+                if (screw.phase_turn_rad - screw.turn_rad >= kBackOffRad)
+                {
+                    if (++screw.tries > limits_.screw_tries)
+                    {
+                        endScrew(GuardedOutcome::kStuck, "The thread did not take in its tries");
+                    }
+                    else
+                    {
+                        enterScrewPhase(ScrewPhase::kContact);
+                    }
+                }
+                break;
+        }
+    }
+
+    // Turn rates count the way that advances the part. A stop, or a cancel, turns to rest.
+    double rate_rad_s = 0.0;
+    double force_n = goal.axial_force_n;
+    bool along_thread = false;
+    if (phase_ == Phase::kMoving)
+    {
+        switch (screw.phase)
+        {
+            case ScrewPhase::kContact:
+                break;
+            case ScrewPhase::kBackspin:
+                rate_rad_s = -goal.turn_rate_rad_s;
+                break;
+            case ScrewPhase::kRunDown:
+                rate_rad_s = goal.turn_rate_rad_s;
+                along_thread = true;
+                break;
+            case ScrewPhase::kBackOff:
+                // Light: the part follows the thread back up or comes free of a jam.
+                rate_rad_s = -goal.turn_rate_rad_s;
+                along_thread = true;
+                force_n = 0.0;
+                break;
+        }
+    }
+    const double rate_step = limits_.screw_turn_acceleration_rad_s2 * cycle_s;
+    screw.rate_rad_s += std::clamp(rate_rad_s - screw.rate_rad_s, -rate_step, rate_step);
+    screw.turn_rad += screw.rate_rad_s * cycle_s;
+
+    // Admittance: along the axis the tool gives way until it presses with the force wanted,
+    // carried along the thread's advance as it turns; across the axis it gives way to the
+    // thread's flanks on a spring back to the axis, so the thread centres the part.
+    double advance_m_s = 0.0;
+    Eigen::Vector3d give_m_s = Eigen::Vector3d::Zero();
+    if (phase_ == Phase::kMoving)
+    {
+        const double gain = limits_.screw_admittance_m_s_per_n;
+        advance_m_s = gain * (force_n - pressing_n);
+        if (along_thread)
+        {
+            advance_m_s += goal.pitch_m * screw.rate_rad_s / kTwoPi;
+        }
+        advance_m_s =
+            std::clamp(advance_m_s, -limits_.screw_max_speed_m_s, limits_.screw_max_speed_m_s);
+        give_m_s = gain * (-across_n - goal.lateral_stiffness_n_m * screw.give_m);
+        const double speed_m_s = give_m_s.norm();
+        if (speed_m_s > limits_.screw_max_speed_m_s)
+        {
+            give_m_s *= limits_.screw_max_speed_m_s / speed_m_s;
+        }
+    }
+    screw.advance_m += advance_m_s * cycle_s;
+    const Eigen::Vector3d give_before_m = screw.give_m;
+    screw.give_m += give_m_s * cycle_s;
+    const double offset_m = screw.give_m.norm();
+    if (offset_m > limits_.screw_max_offset_m)
+    {
+        screw.give_m *= limits_.screw_max_offset_m / offset_m;
+    }
+    give_m_s = (screw.give_m - give_before_m) / cycle_s;
+
+    if (screw.roll_joint >= 0)
+    {
+        const auto roll = static_cast<std::size_t>(screw.roll_joint);
+        posture_rad_[roll] =
+            screw.roll_start_rad + (screw.roll_ratio * screw.sign * screw.turn_rad);
+        posture_rate_rad_s_[roll] = screw.roll_ratio * screw.sign * screw.rate_rad_s;
+    }
+    const KDL::Vector axis(direction_.x(), direction_.y(), direction_.z());
+    const Eigen::Vector3d moved_m = direction_ * screw.advance_m + screw.give_m;
+    KDL::Frame target;
+    target.p = line_start_.p + KDL::Vector(moved_m.x(), moved_m.y(), moved_m.z());
+    target.M = KDL::Rotation::Rot2(axis, screw.sign * screw.turn_rad) * line_start_.M;
+    Eigen::Matrix<double, 6, 1> feedforward;
+    feedforward.head<3>() = direction_ * advance_m_s + give_m_s;
+    feedforward.tail<3>() = direction_ * (screw.sign * screw.rate_rad_s);
+    if (!trackPose(target, feedforward))
+    {
+        return;
+    }
+    // The clamped ramp lands on exactly zero.
+    if (phase_ == Phase::kStopping && screw.rate_rad_s == 0.0)
+    {
+        pending_.wrench = filtered_;
+        finish(pending_.outcome, pending_.message);
+    }
 }
 
 double GuardedMotion::signal(GuardSignal which) const noexcept

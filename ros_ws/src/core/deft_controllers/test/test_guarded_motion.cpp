@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Core>
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -8,6 +9,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <new>
 #include <numbers>
 #include <optional>
@@ -89,6 +91,8 @@ using deft_controllers::GuardedMotionLimits;
 using deft_controllers::GuardedOutcome;
 using deft_controllers::GuardedResult;
 using deft_controllers::GuardSignal;
+using deft_controllers::ScrewGoal;
+using Wrench = deft_estimation::WrenchEstimator::Wrench;
 
 std::string inertial(double mass_kg, double com_z_m)
 {
@@ -180,7 +184,8 @@ GuardedMotionLimits limits()
 }
 
 // Plays the arm: it follows each command exactly, and its joints report gravity plus the torque
-// of the force the tool exerts, from `pushing` (base frame, N) at the tool's position.
+// of the force the tool exerts, from `pushing` (base frame, N) at the tool's position, or of the
+// wrench, from `wrenching` (N, then N m). `count` counts the motion's allocations.
 struct Rig
 {
     explicit Rig(
@@ -217,19 +222,29 @@ struct Rig
     {
         const KDL::Frame now = tool();
         jacobian->JntToJac(q_kdl, jac);
-        const Eigen::Vector3d force = pushing ? pushing(now) : Eigen::Vector3d::Zero();
+        Wrench exerted = Wrench::Zero();
+        if (wrenching)
+        {
+            exerted = wrenching(now);
+        }
+        else if (pushing)
+        {
+            exerted.head<3>() = pushing(now);
+        }
         const auto gravity = model.gravityTorque(q);
         for (std::size_t i = 0; i < q.size(); ++i)
         {
             const auto col = static_cast<Eigen::Index>(i);
-            tau[i] = gravity(col) + bias_nm[i] + jac.data.col(col).head<3>().dot(force);
+            tau[i] = gravity(col) + bias_nm[i] + jac.data.col(col).dot(exerted);
         }
         std::vector<double> reported = q;
         if (wrapped_joint)
         {
             reported[*wrapped_joint] = std::remainder(q[*wrapped_joint], 2.0 * std::numbers::pi);
         }
+        counting = count;
         const auto command = motion.step(reported, tau);
+        counting = false;
         q.assign(command.begin(), command.end());
     }
 
@@ -238,7 +253,10 @@ struct Rig
         for (int i = 0; i < max_steps; ++i)
         {
             step();
-            if (auto result = motion.takeResult())
+            counting = count;
+            auto result = motion.takeResult();
+            counting = false;
+            if (result)
             {
                 return result;
             }
@@ -254,6 +272,8 @@ struct Rig
     // A joint read within one turn, as a continuous joint's encoder reads.
     std::optional<std::size_t> wrapped_joint;
     std::function<Eigen::Vector3d(const KDL::Frame &)> pushing;
+    std::function<Wrench(const KDL::Frame &)> wrenching;
+    bool count{false};
     KDL::Chain chain;
     std::optional<KDL::ChainFkSolverPos_recursive> fk;
     std::optional<KDL::ChainJntToJacSolver> jacobian;
@@ -274,6 +294,111 @@ std::function<Eigen::Vector3d(const KDL::Frame &)> wall(
         const double inside = (position(tool) - from).dot(along) - depth_m;
         return Eigen::Vector3d(along * n_per_m * std::max(0.0, inside));
     };
+}
+
+// A thread on a post along `axis` (the way the part advances) through `centre`, level with the
+// tool's start; the tool holds the part. The contact is springs: the part lands on the thread's
+// helix (how deep depends on its turn), follows it as it turns, drops a pitch when turned back
+// past the thread's start (at `start_rad` of the part's turn), and stops on a shoulder at
+// `seat_m`, where turning on clamps it so the torque about the axis climbs steeply. Near the
+// thread its flanks push the part towards the axis. Without `threaded` it is a flat face.
+struct Thread
+{
+    Wrench operator()(const KDL::Frame & tool)
+    {
+        constexpr double kTwoPi = 2.0 * std::numbers::pi;
+        double turning_rad = 0.0;
+        if (last)
+        {
+            const KDL::Vector spin = (tool.M * last->Inverse()).GetRot();
+            turning_rad = Eigen::Vector3d(spin.x(), spin.y(), spin.z()).dot(axis);
+            turn_rad += turning_rad;
+        }
+        last = tool.M;
+        const Eigen::Vector3d from_centre = position(tool) - centre;
+        const double depth_m = from_centre.dot(axis);
+        const Eigen::Vector3d off_axis = from_centre - axis * depth_m;
+
+        double support_m = touch_m;
+        double clamp_n = 0.0;
+        if (threaded)
+        {
+            const double turns = (turn_rad - start_rad) / kTwoPi;
+            if (!landed)
+            {
+                lane = static_cast<int>(std::floor(turns));
+            }
+            double helix_m = touch_m + pitch_m * (turns - lane);
+            if (helix_m < touch_m)
+            {
+                --lane;
+                helix_m += pitch_m;
+            }
+            if (helix_m >= seat_m)
+            {
+                seat_from_m = std::min(seat_from_m, helix_m);
+                clamp_n = clamp_n_m * (helix_m - seat_from_m);
+            }
+            else
+            {
+                seat_from_m = std::numeric_limits<double>::infinity();
+            }
+            support_m = std::min(helix_m, seat_m);
+        }
+        const double pressing_n = stiffness_n_m * std::max(0.0, depth_m - support_m);
+        landed = landed || pressing_n > 0.0;
+        const double sliding = static_cast<double>((turning_rad > 0.0) - (turning_rad < 0.0));
+        double torque_nm =
+            friction_m * pressing_n * sliding + clamp_n * (friction_m + pitch_m / kTwoPi);
+        if (threaded && support_m < seat_m)
+        {
+            // The helix under the part turns it the screw way; the arm holds against it.
+            torque_nm -= pressing_n * pitch_m / kTwoPi;
+        }
+        Wrench out = Wrench::Zero();
+        out.head<3>() = axis * pressing_n;
+        if (threaded && depth_m > touch_m - 0.002)
+        {
+            out.head<3>() += centring_n_m * off_axis;
+        }
+        out.tail<3>() = axis * torque_nm;
+        return out;
+    }
+
+    Eigen::Vector3d axis;
+    Eigen::Vector3d centre;
+    double touch_m{0.003};
+    double pitch_m{0.004};
+    double start_rad{-1.0};
+    double seat_m{0.017};
+    bool threaded{true};
+    double stiffness_n_m{20000.0};
+    double centring_n_m{3000.0};
+    double clamp_n_m{1.0e6};
+    // Friction's lever: its coefficient times the thread's mean radius, m.
+    double friction_m{0.005};
+    double turn_rad{0.0};
+    int lane{0};
+    bool landed{false};
+    double seat_from_m{std::numeric_limits<double>::infinity()};
+    std::optional<KDL::Rotation> last;
+};
+
+// A right-handed M-size thread of 4 mm pitch along the tool's own axis, turned at 0.8 rad/s.
+ScrewGoal screwAlong(const Eigen::Vector3d & axis)
+{
+    ScrewGoal goal;
+    goal.axis = axis;
+    goal.pitch_m = 0.004;
+    goal.max_turns = 4.0;
+    goal.turn_rate_rad_s = 0.8;
+    return goal;
+}
+
+Eigen::Vector3d toolAxis(const KDL::Frame & tool)
+{
+    const KDL::Vector z = tool.M.UnitZ();
+    return {z.x(), z.y(), z.z()};
 }
 
 const std::array<GuardCondition, 1> kPushAbove5N{
@@ -523,6 +648,155 @@ TEST(GuardedMotion, RealTimeCallsAllocateNothing)
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->outcome, GuardedOutcome::kStopped);
     EXPECT_EQ(allocations.load(), 0);
+}
+
+TEST(GuardedMotion, ScrewFindsTheStartRunsDownAndSeats)
+{
+    Rig rig(arm(true, 3.0, true), kStart7);
+    rig.wrapped_joint = 6;
+    const KDL::Frame before = rig.tool();
+    const Eigen::Vector3d axis = toolAxis(before);
+    // The post's axis misses the tool's by a millimetre.
+    const Eigen::Vector3d miss = axis.unitOrthogonal() * 0.001;
+    auto thread = std::make_shared<Thread>();
+    thread->axis = axis;
+    thread->centre = position(before) + miss;
+    rig.wrenching = [thread](const KDL::Frame & tool) {
+        return (*thread)(tool);
+    };
+
+    rig.count = true;
+    allocations = 0;
+    counting = true;
+    const bool refused = rig.motion.startScrew(screwAlong(axis)).has_value();
+    counting = false;
+    ASSERT_FALSE(refused);
+    bool dropped_back = false;
+    for (int i = 0; i < 40000 && rig.motion.busy(); ++i)
+    {
+        rig.step();
+        // Its start was found turning back, before it ran down.
+        dropped_back = dropped_back || thread->lane < 0;
+    }
+    const auto result = rig.motion.takeResult();
+    rig.count = false;
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kSeated) << result->message;
+    EXPECT_EQ(allocations.load(), 0);
+    EXPECT_TRUE(dropped_back);
+    EXPECT_NEAR(result->travelled_m, thread->seat_m, 5e-4);  // m: on the shoulder
+    EXPECT_GT(result->turned_rad, 2.0 * 2.0 * std::numbers::pi);
+    EXPECT_GT(result->wrench.tail<3>().dot(axis), 0.3);  // N m: it stopped on the torque
+
+    const Eigen::Vector3d off_axis = position(rig.tool()) - thread->centre;
+    EXPECT_LT((off_axis - axis * off_axis.dot(axis)).norm(), 3e-4);  // m: the thread centred it
+    // The tool kept its tilt, turned about the axis; the spare joint stayed where it was.
+    const KDL::Vector z = rig.tool().M.UnitZ();
+    EXPECT_GT(Eigen::Vector3d(z.x(), z.y(), z.z()).dot(axis), 1.0 - 1e-5);
+    EXPECT_LT(std::abs(rig.q[2] - kStart7[2]), 0.05);
+}
+
+TEST(GuardedMotion, ScrewBacksOffAJamAndEndsStuck)
+{
+    Rig rig(arm(false, 3.0, true), kStart6);
+    const KDL::Frame before = rig.tool();
+    const Eigen::Vector3d axis = toolAxis(before);
+    auto thread = std::make_shared<Thread>();
+    thread->axis = axis;
+    thread->centre = position(before);
+    thread->seat_m = thread->touch_m + 0.002;  // a burr 2 mm into the thread
+    double most_torque_nm = 0.0;
+    rig.wrenching = [thread, &most_torque_nm, axis](const KDL::Frame & tool) {
+        const Wrench out = (*thread)(tool);
+        most_torque_nm = std::max(most_torque_nm, out.tail<3>().dot(axis));
+        return out;
+    };
+    ASSERT_FALSE(rig.motion.startScrew(screwAlong(axis)).has_value());
+    const auto result = rig.run(100000);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kStuck) << result->message;
+    EXPECT_LT(most_torque_nm, 1.0);  // N m: every jam was let go of soon
+}
+
+TEST(GuardedMotion, ScrewOnAFaceWithoutAThreadEndsStuck)
+{
+    Rig rig(arm(false, 3.0, true), kStart6);
+    const KDL::Frame before = rig.tool();
+    const Eigen::Vector3d axis = toolAxis(before);
+    auto thread = std::make_shared<Thread>();
+    thread->axis = axis;
+    thread->centre = position(before);
+    thread->threaded = false;
+    rig.wrenching = [thread](const KDL::Frame & tool) {
+        return (*thread)(tool);
+    };
+    ScrewGoal goal = screwAlong(axis);
+    goal.backspin_rad = 1.0;
+    ASSERT_FALSE(rig.motion.startScrew(goal).has_value());
+    const auto result = rig.run(100000);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kStuck) << result->message;
+    EXPECT_LT(result->travelled_m, thread->touch_m + 5e-4);  // m: it never went through
+}
+
+TEST(GuardedMotion, ScrewWithNothingToTouchEndsStuckAfterItsApproach)
+{
+    Rig rig(arm(false, 3.0, true), kStart6);
+    const Eigen::Vector3d axis = toolAxis(rig.tool());
+    ASSERT_FALSE(rig.motion.startScrew(screwAlong(axis)).has_value());
+    const auto result = rig.run();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kStuck);
+    EXPECT_NEAR(result->travelled_m, limits().screw_approach_m, 1e-4);
+    EXPECT_NEAR(result->turned_rad, 0.0, 1e-9);
+}
+
+TEST(GuardedMotion, CancelTurnsAScrewToRest)
+{
+    Rig rig(arm(false, 3.0, true), kStart6);
+    const KDL::Frame before = rig.tool();
+    const Eigen::Vector3d axis = toolAxis(before);
+    auto thread = std::make_shared<Thread>();
+    thread->axis = axis;
+    thread->centre = position(before);
+    rig.wrenching = [thread](const KDL::Frame & tool) {
+        return (*thread)(tool);
+    };
+    ASSERT_FALSE(rig.motion.startScrew(screwAlong(axis)).has_value());
+    for (int i = 0; i < 2500; ++i)
+    {
+        rig.step();
+    }
+    rig.motion.cancel();
+    const double turned_at_cancel_rad = rig.motion.screwProgress().turned_rad;
+    const auto result = rig.run();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kCanceled);
+    // At 0.8 rad/s it comes to rest under 10 rad/s^2 within 0.04 rad.
+    EXPECT_LT(std::abs(result->turned_rad - turned_at_cancel_rad), 0.04);
+}
+
+TEST(GuardedMotion, ScrewRefusesBadGoals)
+{
+    Rig rig(arm(false, 3.0, true), kStart6);
+    ScrewGoal goal = screwAlong(kDown);
+    goal.axis = Eigen::Vector3d::Zero();
+    EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
+    goal = screwAlong(kDown);
+    goal.pitch_m = 0.0;
+    EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
+    goal = screwAlong(kDown);
+    goal.max_turns = -1.0;
+    EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
+    goal = screwAlong(kDown);
+    goal.axial_force_n = -1.0;
+    EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
+    goal = screwAlong(kDown);
+    goal.turn_rate_rad_s = std::nan("");
+    EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
+    ASSERT_FALSE(rig.motion.startScrew(screwAlong(kDown)).has_value());
+    EXPECT_TRUE(rig.motion.startScrew(screwAlong(kDown)).has_value());       // busy
+    EXPECT_TRUE(rig.motion.start(kDown, 0.01, 0.0, {}, false).has_value());  // busy
 }
 
 TEST(GuardedMotion, RejectsABadModelOrTuning)

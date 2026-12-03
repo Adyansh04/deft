@@ -1,0 +1,64 @@
+# Screw the held part along a thread with the arm compliant: the guarded motion controller
+# (deft_controllers) turns the tool about the thread's axis, which must pass through the tool's
+# origin, while it holds a light force along the axis and lets the part move across it, so the
+# thread's flanks centre it. It first finds the thread's start by turning the unscrew way until
+# the part drops into it, runs down, and stops when the torque about the axis rises or the part
+# stops advancing: seated. A part that stops within half a turn is backed off a quarter turn and
+# tried again.
+
+# The thread's axis in the controller's base frame, pointing the way the part advances; any length
+# but zero.
+geometry_msgs/Vector3 axis
+
+# The thread's pitch, m: the part's advance per turn.
+float64 pitch_m
+
+# Right-handed: the part advances turning clockwise seen from behind the axis.
+bool right_handed
+
+# The most turns of the run-down; past them the move ends STUCK.
+float64 max_turns
+
+# The force along the axis the tool holds the part against the thread with, N; 0 uses the
+# controller's default.
+float64 axial_force_n
+
+# The turn rate, rad/s; 0 uses the controller's default. Capped at the controller's limit.
+float64 turn_rate_rad_s
+
+# The stiffness across the axis, N/m: low lets the thread centre the part; 0 uses the default.
+float64 lateral_stiffness_n_m
+
+# The torque about the axis that ends the run-down, N m: seated after half a turn or more, else a
+# jam to back off from; 0 uses the controller's default.
+float64 torque_nm
+
+# How far the start is looked for turning the unscrew way, rad; 0 uses the default (a turn).
+float64 backspin_rad
+---
+# Why the move ended.
+# The part stopped after it ran down at least half a turn: on its seat.
+uint8 SEATED=0
+# No thread within the controller's approach, max_turns without a seat, or its tries ran out.
+uint8 STUCK=1
+uint8 CANCELED=2
+# A bad goal, reading or command: the arm holds and `message` says why.
+uint8 FAULTED=3
+uint8 outcome
+
+# The net turn the screw way, rad, and the part's advance along the axis, m, since the start.
+float64 turned_rad
+float64 advanced_m
+
+# The estimated external wrench at the tool at the end, in the base frame: N and N m.
+geometry_msgs/Wrench wrench
+
+string message
+---
+# What the move is doing: 0 finding contact, 1 finding the thread's start, 2 running down,
+# 3 backing off.
+uint8 phase
+float64 turned_rad
+float64 advanced_m
+# The force along the axis against the part, N.
+float64 axial_force_n

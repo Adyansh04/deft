@@ -39,6 +39,7 @@ the robot's base at the table top) unless a field says otherwise.
 | `RunStage` | `deft_skills` | Runs one stage of a contact task: grasps its part and screws, twists or inserts it home |
 | `RunTree` | `deft_bt` | Runs one behaviour tree to its end |
 | `GuardedMove` | `deft_controllers` (guarded motion controller) | Moves the tool in a straight line until a force condition holds, then holds it |
+| `ScrewMove` | `deft_controllers` (guarded motion controller) | Screws the held part along a thread with the arm compliant: finds the thread's start, runs down, seats or backs off a jam |
 
 Each file's comments give the fields' units and meanings.
 

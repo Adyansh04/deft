@@ -79,6 +79,25 @@ struct GuardedMotionLimits
     double nullspace_gain{1.0};
     /// Damping of the Jacobian's pseudo-inverse near a singular pose.
     double damping{0.01};
+    /// A screw's force along its axis, N, turn rate, rad/s, stiffness across the axis, N/m, and
+    /// the torque about the axis that ends its run-down, N m, when its goal gives none.
+    double screw_force_n{3.0};
+    double screw_turn_rate_rad_s{0.5};
+    double screw_lateral_stiffness_n_m{500.0};
+    double screw_torque_nm{0.3};
+    /// A screw's fastest turn, rad/s (below max_joint_velocity_rad_s, so the wrist keeps up), and
+    /// its turn's acceleration, rad/s^2.
+    double screw_max_turn_rate_rad_s{1.0};
+    double screw_turn_acceleration_rad_s2{10.0};
+    /// A screw's admittance, (m/s)/N: how fast the tool gives way to a force; its fastest such
+    /// motion, m/s; the farthest it lets the part off the axis, m.
+    double screw_admittance_m_s_per_n{0.001};
+    double screw_max_speed_m_s{0.005};
+    double screw_max_offset_m{0.002};
+    /// How far a screw goes along its axis to touch the thread, m.
+    double screw_approach_m{0.01};
+    /// Times a screw backs off and tries the thread again before it is stuck.
+    int screw_tries{3};
 };
 
 /** @brief Why a guarded move ended. */
@@ -91,6 +110,10 @@ enum class GuardedOutcome : std::uint8_t
     kCanceled,
     /// A bad reading or command: the arm holds.
     kFaulted,
+    /// A screw: the part stopped advancing after it ran down at least half a turn.
+    kSeated,
+    /// A screw: no thread within its approach, its most turns without a seat, or its tries ran out.
+    kStuck,
 };
 
 /** @brief How a guarded move ended. */
@@ -99,14 +122,61 @@ struct GuardedResult
     GuardedOutcome outcome{GuardedOutcome::kReached};
     /// Index of the condition that held, or -1.
     int condition{-1};
-    /// Travel along the line until the tool came to rest, m.
+    /// Travel along the line until the tool came to rest, m; a screw's advance along its axis.
     double travelled_m{0.0};
+    /// A screw's net turn the way that advances its part, rad.
+    double turned_rad{0.0};
     /// The filtered external wrench when the condition held, or at the end: N, then N m, in the
     /// chain's base frame.
     deft_estimation::WrenchEstimator::Wrench wrench{
         deft_estimation::WrenchEstimator::Wrench::Zero()};
     /// Why, for a fault or a refused goal; a static string.
     const char * message{""};
+};
+
+/**
+ * @brief A screw: the held part turned along a thread with the arm compliant.
+ * @details The tool's origin must lie on the thread's axis: the tool turns about it.
+ */
+struct ScrewGoal
+{
+    /// The thread's axis in the base frame, the way the part advances; any length above 1e-9.
+    Eigen::Vector3d axis{-Eigen::Vector3d::UnitZ()};
+    /// The part's advance per turn, m.
+    double pitch_m{0.0};
+    /// Right-handed: the part advances turning about the axis by the right-hand rule.
+    bool right_handed{true};
+    /// The most turns of a run-down.
+    double max_turns{0.0};
+    /// Force along the axis, N; turn rate, rad/s; stiffness across the axis, N/m; torque about the
+    /// axis that ends a run-down, N m; how far the thread's start is looked for turning back, rad:
+    /// 0 for the controller's defaults (a whole turn back for the start).
+    double axial_force_n{0.0};
+    double turn_rate_rad_s{0.0};
+    double lateral_stiffness_n_m{0.0};
+    double torque_nm{0.0};
+    double backspin_rad{0.0};
+};
+
+/** @brief What a screw is doing. */
+enum class ScrewPhase : std::uint8_t
+{
+    /// Going along the axis until the part presses on the thread.
+    kContact,
+    /// Turning the unscrew way until the part drops into the thread's start.
+    kBackspin,
+    /// Turning the screw way, following the thread.
+    kRunDown,
+    /// Turning back a quarter turn off a jam before it tries again.
+    kBackOff,
+};
+
+/** @brief Where a screw is: its phase, net turn the screw way, rad, and advance, m. */
+struct ScrewProgress
+{
+    ScrewPhase phase{ScrewPhase::kContact};
+    double turned_rad{0.0};
+    double advanced_m{0.0};
 };
 
 /**
@@ -178,6 +248,24 @@ public:
         std::span<const GuardCondition> conditions,
         bool keep_tare) noexcept;
 
+    /**
+     * @brief Starts a screw from where the arm is held: the part is turned along a thread while
+     * the arm holds a force along the axis and gives way across it.
+     * @details After the tare the tool goes along the axis until the part presses on the thread,
+     * turns back to find the thread's start (the part drops into it), then turns on under the
+     * force: the axial position follows the force, the lateral position the forces across the
+     * axis, so the thread centres the part. A run-down that stops (the torque about the axis
+     * reaches the goal's, or the part stops advancing) after half a turn or more ends kSeated;
+     * one that stops earlier backs off a quarter turn and tries again, up to the limits'
+     * screw_tries, then ends kStuck, as does one that turns max_turns. Every turn ramps under
+     * screw_turn_acceleration_rad_s2; travelled_m and turned_rad of the result give the net
+     * advance and turn.
+     * @param[in] goal The screw.
+     * @return Nothing, or why it was refused (a static string): a move is running or the goal is
+     * bad.
+     */
+    [[nodiscard]] std::optional<const char *> startScrew(const ScrewGoal & goal) noexcept;
+
     /// @brief Brings a running move to rest under the caps; its result says it was cancelled.
     void cancel() noexcept;
 
@@ -202,8 +290,11 @@ public:
         return input_.current_position[0];
     }
 
-    /// @brief The filtered force against the current or last motion, N.
+    /// @brief The filtered force against the current or last motion, N; a screw's along its axis.
     [[nodiscard]] double forceAgainstMotion() const noexcept;
+
+    /// @brief Where the current or last screw is.
+    [[nodiscard]] ScrewProgress screwProgress() const noexcept;
 
 private:
     enum class Phase : std::uint8_t
@@ -219,6 +310,11 @@ private:
     void brake() noexcept;
     [[nodiscard]] ruckig::Result advanceProfile() noexcept;
     [[nodiscard]] bool followLine() noexcept;
+    [[nodiscard]] bool trackPose(
+        const KDL::Frame & target, const Eigen::Matrix<double, 6, 1> & feedforward) noexcept;
+    void stepScrew() noexcept;
+    void enterScrewPhase(ScrewPhase phase) noexcept;
+    void endScrew(GuardedOutcome outcome, const char * message) noexcept;
     [[nodiscard]] double signal(GuardSignal which) const noexcept;
     [[nodiscard]] int heldCondition() noexcept;
 
@@ -236,7 +332,10 @@ private:
     KDL::JntArray command_kdl_;
     KDL::Jacobian jac_;
     std::vector<double> command_rad_;
-    std::vector<double> start_rad_;
+    // The joints a redundant arm's spare motion is pulled towards, where the move started, and
+    // how fast they move (a screw turns its wrist's).
+    std::vector<double> posture_rad_;
+    std::vector<double> posture_rate_rad_s_;
 
     // The profile of the travel along the line.
     std::unique_ptr<ruckig::Ruckig<1>> profile_;
@@ -261,6 +360,38 @@ private:
     double filter_alpha_{1.0};
     double elapsed_s_{0.0};
     bool cancelled_{false};
+
+    // A screw, when one runs instead of a line. Turns count the way that advances the part, and
+    // the advance and the give across the axis (base frame) are from where it started.
+    struct Screw
+    {
+        ScrewGoal goal;
+        ScrewPhase phase{ScrewPhase::kContact};
+        // The turn about the axis that advances the part: +1 or -1.
+        double sign{1.0};
+        double turn_rad{0.0};
+        double rate_rad_s{0.0};
+        double advance_m{0.0};
+        Eigen::Vector3d give_m{Eigen::Vector3d::Zero()};
+        // Where the phase began, or for a backspin the least advance it saw; the run-down's last
+        // progress check; where the run-down began.
+        double phase_turn_rad{0.0};
+        double phase_advance_m{0.0};
+        double check_turn_rad{0.0};
+        double check_advance_m{0.0};
+        double run_turn_rad{0.0};
+        double run_advance_m{0.0};
+        int contact_cycles{0};
+        int resist_cycles{0};
+        int tries{0};
+        // The joint that turns the tool about the axis (a wrist roll), or -1, and its turn per
+        // turn of the tool, so the posture turns with the tool.
+        int roll_joint{-1};
+        double roll_ratio{0.0};
+        double roll_start_rad{0.0};
+    };
+    bool screwing_{false};
+    Screw screw_{};
     GuardedResult pending_{};
     std::optional<GuardedResult> result_;
 };

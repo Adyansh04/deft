@@ -5,7 +5,8 @@ Controllers that move the arm:
 - `deft_controllers/GuardedMotionController`, a `ros2_control` controller for guarded moves: the
   tool goes along a straight line until a force condition holds, and the stop starts on the
   control cycle it holds. Contact stages use it to stop on force instead of pushing a position
-  target into a part.
+  target into a part. It also runs compliant screws: the held part turned along a thread under a
+  light force, the arm giving way across the axis.
 - `policy_runner`, a node that moves the arm with a trained reach policy (ONNX) through MoveIt
   Servo.
 
@@ -59,6 +60,35 @@ condition, the travel and the wrench at the stop in the result; a cancel brings 
 under the caps; a fault aborts. Feedback at `feedback_rate_hz`: the travel and the force against
 the motion.
 
+### Screws
+
+`~/screw` (`deft_msgs/action/ScrewMove`) turns the held part along a thread about an axis through
+`tip_link`, with the arm compliant, the way industrial nutrunners find and follow a thread:
+
+1. Contact: after the tare, the tool goes along the axis until it presses with 70 % of the axial
+   force (up to `screw_approach_m`, else STUCK).
+2. Start search: it turns the unscrew way under the force until the part drops by a quarter
+   pitch (its thread falling into the mate's start), or for the goal's `backspin_rad` (a turn).
+3. Run-down: it turns the screw way. Along the axis the tool gives way until it presses with the
+   force (admittance `screw_admittance_m_s_per_n`, carried along the thread's advance); across
+   the axis it gives way to the flanks' force on a soft spring (`screw_lateral_stiffness_n_m`, at
+   most `screw_max_offset_m`), so the thread centres the part.
+4. It stops when the torque about the axis reaches `screw_torque_nm`, or when the part advances
+   less than half the thread's advance over an eighth of a turn. After half a turn or more that
+   has followed the thread, that is SEATED; earlier it is a jam: it backs off a quarter turn
+   without pressing and starts again from contact, up to `screw_tries` times, then STUCK, as
+   after `max_turns` of run-down.
+
+Every turn ramps under `screw_turn_acceleration_rad_s2`. A 7-joint arm's posture turns with the
+wrist joint whose axis is the screw's, so the spare joint stays put over many turns. A screw
+that seats succeeds; a stuck one aborts with outcome STUCK; feedback gives the phase, the net turn
+and advance and the axial force.
+
+```bash
+ros2 action send_goal /guarded_motion_controller/screw deft_msgs/action/ScrewMove \
+  "{axis: {z: -1.0}, pitch_m: 0.004, right_handed: true, max_turns: 4.0}"
+```
+
 ### Parameters
 
 The robot's values in its bringup's `controllers.yaml`; code defaults in brackets.
@@ -77,6 +107,10 @@ The robot's values in its bringup's `controllers.yaml`; code defaults in bracket
 | `filter_cutoff_hz`, `debounce_cycles` | Wrench low-pass (20) and cycles a condition must hold (2) |
 | `position_gain`, `orientation_gain`, `nullspace_gain`, `damping` | Inverse kinematics (20/s, 20/s, 1/s, 0.01) |
 | `feedback_rate_hz` | Feedback while a move runs (50) |
+| `screw_force_n`, `screw_turn_rate_rad_s`, `screw_lateral_stiffness_n_m`, `screw_torque_nm` | A screw's axial force, turn rate, stiffness across the axis and seating torque when its goal gives none (3 N, 0.5 rad/s, 500 N/m, 0.3 N m) |
+| `screw_max_turn_rate_rad_s`, `screw_turn_acceleration_rad_s2` | Cap of a screw's turn, below `max_joint_velocity_rad_s` (1.0), and its acceleration (10) |
+| `screw_admittance_m_s_per_n`, `screw_max_speed_m_s`, `screw_max_offset_m` | How fast the tool gives way to a force (0.001), at most (0.005), and its farthest offset across the axis (0.002) |
+| `screw_approach_m`, `screw_tries` | How far a screw looks for the thread (0.01) and its tries after a jam (3) |
 
 The cycle is the controller manager's `update_rate`. The design follows the guarded moves of
 Intrinsic's ICON ([Intrinsic Core](https://github.com/intrinsic-ai/intrinsic-core), Apache 2.0):
@@ -163,7 +197,10 @@ at start.
   the guarded motion's logic: the line and its speed cap, the stop soon after the force crosses
   its threshold, the tare, keeping the tare to stop when contact is lost, cancel, the faults
   (bad reading, an arm that does not follow, joint limits), refused goals, and that the control
-  loop's calls allocate nothing.
+  loop's calls allocate nothing. Against a simulated thread (a helix with a start, a shoulder and
+  centring flanks) it checks that a screw finds the start, runs down, seats and centres a part
+  that missed the axis, that a 7-joint arm keeps its spare joint over the turns, that a jam is
+  backed off and ends stuck, as do a face without a thread and nothing to touch, and cancel.
 - `test_load_guarded_motion_controller` loads the controller through the controller manager.
 - `test_joint_ramp` checks the policy's motion law step by step against the training action, its
   caps, that it arrives without overshooting by more than about 2 mrad, the joint limits, stopping

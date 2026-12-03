@@ -14,19 +14,23 @@
 
 #include "deft_controllers/guarded_motion.hpp"
 #include "deft_msgs/action/guarded_move.hpp"
+#include "deft_msgs/action/screw_move.hpp"
 
 namespace deft_controllers
 {
 
 /**
  * @class GuardedMotionController
- * @brief A ros2_control controller that runs guarded moves (deft_msgs/action/GuardedMove).
+ * @brief A ros2_control controller that runs guarded moves (deft_msgs/action/GuardedMove) and
+ * compliant screws (deft_msgs/action/ScrewMove).
  * @details Claims the position commands of the arm's joints and reads their positions and
  * torques. Active, it holds the arm where the controller before it left it; a goal on
  * `~/guarded_move` moves the tool along a line until one of its conditions holds, then holds it
- * there (GuardedMotion). One goal runs at a time and the next is refused until it ends; a cancel
- * brings the tool to rest under the caps. A goal that ends at its distance or on a condition
- * succeeds, a fault aborts it, and the result's outcome says which.
+ * there, and a goal on `~/screw` turns the held part along a thread (GuardedMotion). One goal of
+ * either kind runs at a time and the next is refused until it ends; a cancel brings the tool to
+ * rest under the caps. A guarded move that ends at its distance or on a condition succeeds, a
+ * screw that seats succeeds, a fault or a stuck screw aborts, and the result's outcome says
+ * which.
  *
  * Parameters, in the robot's controllers.yaml (deft_controllers' README lists them):
  * `joints`, `base_link`, `tip_link` and the caps and tuning of GuardedMotionLimits.
@@ -59,6 +63,10 @@ private:
     using GoalHandle = rclcpp_action::ServerGoalHandle<Action>;
     using RealtimeGoalHandle = realtime_tools::RealtimeServerGoalHandle<Action>;
     using RealtimeGoalHandlePtr = std::shared_ptr<RealtimeGoalHandle>;
+    using ScrewAction = deft_msgs::action::ScrewMove;
+    using ScrewGoalHandle = rclcpp_action::ServerGoalHandle<ScrewAction>;
+    using RealtimeScrewHandle = realtime_tools::RealtimeServerGoalHandle<ScrewAction>;
+    using RealtimeScrewHandlePtr = std::shared_ptr<RealtimeScrewHandle>;
 
     rclcpp_action::GoalResponse onGoal(
         const rclcpp_action::GoalUUID & uuid, const std::shared_ptr<const Action::Goal> & goal);
@@ -67,6 +75,11 @@ private:
 
     void startGoal(const RealtimeGoalHandlePtr & goal) noexcept;
     void report(const GuardedResult & result) noexcept;
+
+    rclcpp_action::GoalResponse onScrewGoal(const std::shared_ptr<const ScrewAction::Goal> & goal);
+    void onScrewAccepted(const std::shared_ptr<ScrewGoalHandle> & goal);
+    void startScrew(const RealtimeScrewHandlePtr & goal) noexcept;
+    void reportScrew(const GuardedResult & result) noexcept;
 
     std::vector<std::string> joints_;
     std::unique_ptr<GuardedMotion> motion_;
@@ -87,6 +100,14 @@ private:
     // Filled in the control loop, published by the goal handle's timer.
     Action::Result::SharedPtr result_;
     Action::Feedback::SharedPtr feedback_;
+    // The same for screws.
+    rclcpp_action::Server<ScrewAction>::SharedPtr screw_server_;
+    rclcpp::TimerBase::SharedPtr screw_timer_;
+    realtime_tools::RealtimeThreadSafeBox<RealtimeScrewHandlePtr> rt_screw_;
+    RealtimeScrewHandlePtr running_screw_;
+    const RealtimeScrewHandle * started_screw_{nullptr};
+    ScrewAction::Result::SharedPtr screw_result_;
+    ScrewAction::Feedback::SharedPtr screw_feedback_;
     int feedback_every_{10};
     int cycles_{0};
 };
