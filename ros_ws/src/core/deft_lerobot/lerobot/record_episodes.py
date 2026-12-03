@@ -117,7 +117,9 @@ def main() -> None:
     )
     parser.add_argument('--effort', action='store_true', help="Record the joints' efforts too")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format='[record_episodes] %(message)s')
+    # A warning while LeRobot imports gives the root logger a default handler at WARNING: replace
+    # it, or the kept and discarded episodes never show.
+    logging.basicConfig(level=logging.INFO, format='[record_episodes] %(message)s', force=True)
     kept = record(args)
     log.info('Recorded %d episodes to %s', kept, args.root)
 
