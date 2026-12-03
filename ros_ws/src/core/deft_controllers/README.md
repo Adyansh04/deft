@@ -81,7 +81,10 @@ arm compliant, the way industrial nutrunners find and follow a thread:
    against the turn that jammed, without pressing, and starts again from contact, up to
    `screw_tries` times, then STUCK, as after `max_turns` of run-down.
 
-Every turn ramps under `screw_turn_acceleration_rad_s2`. A 7-joint arm's posture turns with the
+A twist is a screw of pitch 0 (a bayonet): it presses the part on as in step 1, then turns it
+`max_turns` under the force, slowing to stop on that turn, and ends SEATED; held back by the
+torque before the last tenth of its turn, it ends STUCK. Every turn ramps under
+`screw_turn_acceleration_rad_s2`. A 7-joint arm's posture turns with the
 wrist joint whose axis is the screw's, so the spare joint stays put over many turns. A screw
 that seats succeeds; a stuck one aborts with outcome STUCK; feedback gives the phase, the net turn
 and advance, the axial force, the torque about the axis and the give across it. A joint that lags
@@ -202,7 +205,8 @@ at start.
   (bad reading, an arm that does not follow, joint limits), refused goals, and that the control
   loop's calls allocate nothing. Against a simulated thread (a helix with a start, a shoulder and
   centring flanks) it checks that a screw finds the start, runs down, seats and centres a part
-  held off the tool's axis whose thread missed the post's, that a 7-joint arm keeps its spare joint over the turns, that a jam is
+  held off the tool's axis whose thread missed the post's, that a twist turns its angle and stops
+  there and ends stuck when held back, that a 7-joint arm keeps its spare joint over the turns, that a jam is
   backed off and ends stuck, as do a face without a thread and nothing to touch, and cancel.
 - `test_load_guarded_motion_controller` loads the controller through the controller manager.
 - `test_joint_ramp` checks the policy's motion law step by step against the training action, its
