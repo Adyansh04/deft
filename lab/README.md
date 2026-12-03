@@ -8,6 +8,9 @@ Python because Isaac Lab is Python.
 | File | Holds |
 |---|---|
 | `deft_lab/actions.py` | The ramped joint position action: a policy's joint targets approached under the velocity and acceleration caps of `deft_controllers`' policy runner, as the stack runs it |
+| `deft_lab/assembly.py` | A contact task's stage as vectorized environments: the scene from `tasks/<task>/task.yaml` (the simulator's part USDs), the part held above its mate, joint-target actions as the stack records them, domain randomization (friction, masses, drive gains, lighting, part colours, camera mount) and a scripted expert (`StageExpert`) |
+| `run_stage_expert.py` | Runs a stage's expert in many environments: successes and episodes a wall hour; `--record` writes each successful episode as numpy |
+| `episodes_to_lerobot.py` | Turns those episodes into a LeRobot dataset with a stack dataset's features (`--like`), in LeRobot's environment |
 
 Training runs in the sim container (`docker compose --profile sim up -d sim`), headless, one GPU job
 at a time, with `/deft/lab` and the robot's folder on `PYTHONPATH`, for example on robot/piper:
