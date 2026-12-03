@@ -197,7 +197,8 @@ public:
     /**
      * @brief A joint's position limits, from the robot model.
      * @param[in] joint The joint's name.
-     * @return The lower and upper limit, radians or metres; nullopt for a joint the model lacks.
+     * @return The lower and upper limit, radians or metres, infinite for a joint that turns
+     * without limit; nullopt for a joint the model lacks.
      */
     [[nodiscard]] std::optional<std::pair<double, double>> jointLimits(
         const std::string & joint) const;

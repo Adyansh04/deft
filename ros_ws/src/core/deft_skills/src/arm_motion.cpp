@@ -336,6 +336,12 @@ std::optional<std::pair<double, double>> ArmMotion::jointLimits(const std::strin
         return std::nullopt;
     }
     const moveit::core::VariableBounds & bounds = model->getVariableBounds(joint);
+    // MoveIt bounds a continuous joint to one turn, [-pi, pi], though it turns on past it.
+    if (!bounds.position_bounded_)
+    {
+        constexpr double kUnbounded = std::numeric_limits<double>::infinity();
+        return std::pair{-kUnbounded, kUnbounded};
+    }
     return std::pair{bounds.min_position_, bounds.max_position_};
 }
 
