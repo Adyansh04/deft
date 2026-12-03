@@ -11,7 +11,7 @@ import task
 TASKS = Path(__file__).resolve().parents[2] / 'tasks'
 #: Top-down reach of the arm a task is set up for (its sim.yaml): the gripper pointing down
 #: reaches about this far, the Piper's 0.33 m unless named here (the Kinova Gen3's 0.7 m).
-TOP_DOWN_REACH_M = {'peg_in_hole': 0.7}
+TOP_DOWN_REACH_M = {'gearbox': 0.7, 'peg_in_hole': 0.7}
 PIPER_TOP_DOWN_REACH_M = 0.33
 
 
