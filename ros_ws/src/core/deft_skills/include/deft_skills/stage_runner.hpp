@@ -312,7 +312,8 @@ private:
         const Eigen::Isometry3d & mate,
         const Eigen::Isometry3d & lifted,
         const Cancelled & cancelled) const;
-    [[nodiscard]] Status close(ArmMotion & motion) const;
+    // Closes the fingers on the stage's part and squeezes it.
+    [[nodiscard]] Status close(ArmMotion & motion, const Stage & stage) const;
     [[nodiscard]] Status allow(const Pairs & pairs, bool allowed) const;
     [[nodiscard]] Status attach(const std::string & part, bool attach) const;
 

@@ -106,6 +106,7 @@ Stage parseStage(const YAML::Node & node, const YAML::Node & scene, const std::s
     const auto grasp = require(node, "grasp", where);
     stage.grasp = pose(grasp, where + ".grasp");
     stage.opening_m = positive(grasp, "opening_m", where + ".grasp");
+    stage.width_m = grasp["width_m"] ? positive(grasp, "width_m", where + ".grasp") : 0.0;
     stage.symmetry = grasp["symmetry"] ? grasp["symmetry"].as<int>() : 1;
     if (stage.symmetry != 1 && stage.symmetry != 2)
     {
@@ -144,9 +145,9 @@ Stage parseStage(const YAML::Node & node, const YAML::Node & scene, const std::s
     }
     if (const auto guide = node["guide"])
     {
-        if (stage.motion != StageMotion::kInsert)
+        if (stage.motion == StageMotion::kTwist)
         {
-            throw std::invalid_argument(std::format("{}.guide is for an insert", where));
+            throw std::invalid_argument(std::format("{}.guide is for an insert or a screw", where));
         }
         const auto at = where + ".guide";
         stage.guide = InsertGuide{

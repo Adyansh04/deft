@@ -266,7 +266,7 @@ std::expected<StageRunner::Grasp, std::string> StageRunner::pick(
             .and_then([&] { return motion.toJoints(grasp->pregrasp); })
             .and_then([&] { return stopIf(cancelled); })
             .and_then([&] { return motion.linear(tcp, settings_.insert_velocity_scale); })
-            .and_then([&] { return close(motion); })
+            .and_then([&] { return close(motion, stage); })
             .and_then([&] { return attach(stage.part, true); })
             .and_then([&] {
                 phase("lifting");
@@ -341,10 +341,38 @@ StageRunner::Status StageRunner::place(
             case StageMotion::kScrew:
                 // The thread holds the part from here: it turns as part of the world, the fingers
                 // on it.
-                return attach(stage.part, false).and_then([&] {
-                    return screw(
-                        motion, stage, mate, grasp.in_part, grasp.start_left, phase, cancelled);
-                });
+                return attach(stage.part, false)
+                    .and_then([&]() -> Status {
+                        if (!stage.guide)
+                        {
+                            return {};
+                        }
+                        // Centred on the thread's axis and turned to its phase out of contact,
+                        // then down to where the screw starts: the thread takes a part only
+                        // within its play.
+                        const auto aim = alignGuided(
+                            motion,
+                            stage,
+                            *stage.guide,
+                            start,
+                            Eigen::Vector3d::Zero(),
+                            Aim{.held = grasp.in_part});
+                        if (!aim)
+                        {
+                            return std::unexpected(aim.error());
+                        }
+                        const auto in_start = seen(stage, start);
+                        if (!in_start)
+                        {
+                            return std::unexpected(in_start.error());
+                        }
+                        return moveGuided(
+                            motion, stage, start, *in_start, 0.0, aim->correction, aim->held, 0.0);
+                    })
+                    .and_then([&] {
+                        return screw(
+                            motion, stage, mate, grasp.in_part, grasp.start_left, phase, cancelled);
+                    });
             case StageMotion::kTwist:
                 phase("twisting");
                 return turn(motion, stage, mate, grasp.in_part, 1.0, 0.0);
@@ -582,8 +610,14 @@ StageRunner::Status StageRunner::screw(
             continue;
         }
         const double step_rad = std::min(settings_.screw_step_rad, room_rad);
+        // Each step goes from the height the turns so far give, not from where the part is seen:
+        // before the thread takes it, pressed below where it is, it would sink a preload a step
+        // and meet the thread out of its phase.
+        Eigen::Isometry3d on_helix = *on_seat;
+        on_helix.translation().z() = std::max(
+            0.0, stage.pitch_m * ((from * whole_rad) - turned_rad) / (2.0 * std::numbers::pi));
         const Eigen::Isometry3d target =
-            seat * screwStep(stage, *on_seat, step_rad, settings_.screw_preload_m) * held;
+            seat * screwStep(stage, on_helix, step_rad, settings_.screw_preload_m) * held;
         if (auto moved = motion.linear(target, settings_.turn_velocity_scale); !moved)
         {
             return moved;
@@ -628,7 +662,7 @@ std::expected<Eigen::Isometry3d, std::string> StageRunner::regrasp(
     {
         return std::unexpected(moved.error());
     }
-    if (auto closed = close(motion); !closed)
+    if (auto closed = close(motion, stage); !closed)
     {
         return std::unexpected(closed.error());
     }
@@ -861,8 +895,26 @@ std::expected<Eigen::Isometry3d, std::string> StageRunner::seen(
     return frame.inverse() * poses->at(stage.part);
 }
 
-StageRunner::Status StageRunner::close(ArmMotion & motion) const
+StageRunner::Status StageRunner::close(ArmMotion & motion, const Stage & stage) const
 {
+    if (stage.width_m > 0.0)
+    {
+        // Straight to the part's width less the squeeze: the fingers stop on the part, or their
+        // drives hold that squeeze against it, and a wide part leaves no long close to time out.
+        const double finger_m = std::max(
+            settings_.gripper.minOpening() / 2.0, (stage.width_m / 2.0) - settings_.squeeze_m);
+        const auto joint =
+            motion.gripper(fingerJoint(settings_.gripper, finger_m), settings_.effort);
+        if (!joint)
+        {
+            return std::unexpected(joint.error());
+        }
+        RCLCPP_INFO(
+            logger_,
+            "The fingers closed to %.1f mm apart",
+            2000.0 * fingerOpening(settings_.gripper, *joint));
+        return {};
+    }
     const auto joint = motion.gripper(settings_.gripper.closedJoint(), settings_.effort);
     if (!joint)
     {

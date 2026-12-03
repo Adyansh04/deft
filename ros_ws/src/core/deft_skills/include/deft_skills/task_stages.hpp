@@ -65,6 +65,9 @@ struct Stage
     Eigen::Isometry3d grasp{Eigen::Isometry3d::Identity()};
     /// Each finger's opening from closed before it closes on the part.
     double opening_m{0.0};
+    /// The part's width between the pads where they hold it: the fingers close straight to it, less
+    /// the squeeze; 0: they close until they stop on the part.
+    double width_m{0.0};
     /// 1, or 2 when the grasp also holds the part turned half a turn about its z.
     int symmetry{1};
     /// How far from where its motion starts the part comes in from, along the approach axis.
@@ -80,7 +83,8 @@ struct Stage
     double turns{0.0};
     /// Twist: the turn about the goal's z; negative is clockwise seen from above.
     double twist_rad{0.0};
-    /// Insert: the moves of its last part; unset, it goes straight to the goal.
+    /// Insert: the moves of its last part; unset, it goes straight to the goal. Screw: only its
+    /// alignment, out of contact at `from_m` above where the screw starts, before it turns.
     std::optional<InsertGuide> guide;
     /// How far from its goal the part may end, metres and radians; 0: the runner's defaults.
     double goal_tolerance_m{0.0};
