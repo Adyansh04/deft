@@ -39,7 +39,7 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from control_msgs.action import ParallelGripperCommand
 from deft_msgs.action import MoveArmToNamedPose, RunStage
-from deft_msgs.srv import AllowContacts
+from deft_msgs.srv import AllowContacts, AttachPart
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import SetParameters
 from rclpy.action import ActionClient
@@ -93,6 +93,7 @@ class Expert:
         self.pose = ActionClient(node, MoveArmToNamedPose, '/move_arm_to_named_pose')
         self.gripper = ActionClient(node, ParallelGripperCommand, GRIPPER_ACTION)
         self.allow = node.create_client(AllowContacts, '/task_scene/allow_contacts')
+        self.attach = node.create_client(AttachPart, '/task_scene/attach')
         self.poses: dict[str, np.ndarray] = {}
         node.create_subscription(TFMessage, '/sim/objects', self.on_poses, 10)
 
@@ -117,6 +118,13 @@ class Expert:
         response = self.call(self.allow, request)
         if not response.success:
             raise RuntimeError(f'task_scene: {response.message}')
+
+    def detach(self, part: str) -> None:
+        """Put the part back in MoveIt's world, wherever the simulator then has it.
+
+        A part not attached is refused, which changes nothing.
+        """
+        self.call(self.attach, AttachPart.Request(part=part, attach=False))
 
     def mark(self, text: str) -> None:
         """Give the episode marker."""
@@ -195,17 +203,55 @@ def pose_matrix(entry: dict) -> np.ndarray:
     return T
 
 
+def stage_contacts(spec: dict, name: str) -> list[tuple[str, str]]:
+    """Return the contacts a stage may make, for MoveIt's scene.
+
+    The gripper's links with the part, its mate, its support and the table; the part with its mate
+    and support; and the stage's own pairs.
+    """
+    stage = next(s for s in spec['stages'] if s['name'] == name)
+    part = stage['part']
+    mate = spec['scene']['goal'][part]['in']
+    support = spec['scene']['start'][part].get('in')
+    near = [x for x in (part, mate, support, 'table') if x]
+    pairs = [(link, x) for link in GRIPPER_LINKS for x in near]
+    pairs += [(part, x) for x in (mate, support) if x]
+    pairs += [tuple(pair) for pair in stage.get('contacts', [])]
+    return pairs
+
+
+def recover(expert: Expert, args: argparse.Namespace, spec: dict) -> None:
+    """Let go of the stage's part and bring the arm back to ready and the parts to their start.
+
+    A failed stage can leave the arm on a part, the part still attached in MoveIt's scene, where
+    no start pose can be planned: the stage's contacts are allowed while the fingers open, the
+    part goes back to the world and the arm backs off.
+    """
+    stage = next(s for s in spec['stages'] if s['name'] == args.stage)
+    pairs = stage_contacts(spec, args.stage)
+    expert.allow_contacts(pairs, True)
+    try:
+        expert.run(
+            expert.gripper,
+            ParallelGripperCommand.Goal(
+                command=JointState(name=[GRIPPER_JOINT], position=[GRIPPER_OPEN_M])
+            ),
+            30.0,
+        )
+        expert.detach(stage['part'])
+        expert.run(expert.pose, MoveArmToNamedPose.Goal(name='ready'), 120.0)
+        expert.reset_before(args.stage)
+    finally:
+        expert.allow_contacts(pairs, False)
+
+
 def run_policy(expert: Expert, args: argparse.Namespace, spec: dict) -> tuple[bool, str]:
     """Run one episode of the stage with the policy; return success and the part's error."""
     stage = next(s for s in spec['stages'] if s['name'] == args.stage)
     part = stage['part']
     goal = spec['scene']['goal'][part]
     mate = goal['in']
-    support = spec['scene']['start'][part].get('in')
-    near = [x for x in (part, mate, support, 'table') if x]
-    pairs = [(link, x) for link in GRIPPER_LINKS for x in near]
-    pairs += [(part, x) for x in (mate, support) if x]
-    pairs += [tuple(pair) for pair in stage.get('contacts', [])]
+    pairs = stage_contacts(spec, args.stage)
     expert.allow_contacts(pairs, True)
     try:
         command = [
@@ -299,6 +345,10 @@ def main() -> int:
             pose = rng.choice(poses)
             moved = expert.run(expert.pose, MoveArmToNamedPose.Goal(name=pose), 120.0)
             if moved is None or not moved.success:
+                log.warning(f'Episode {n}: the arm did not reach {pose}; recovering')
+                recover(expert, args, spec)
+                moved = expert.run(expert.pose, MoveArmToNamedPose.Goal(name=pose), 120.0)
+            if moved is None or not moved.success:
                 log.warning(f'Episode {n}: the arm did not reach {pose}; skipped')
                 continue
             expert.reset_before(args.stage)
@@ -321,6 +371,8 @@ def main() -> int:
             )
             # The recorder reads the verdict at its own rate: hold it a moment.
             time.sleep(1.0)
+            if not success and not args.policy:
+                recover(expert, args, spec)
         expert.mark('end')
         time.sleep(1.0)
     finally:
