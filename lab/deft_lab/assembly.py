@@ -108,6 +108,9 @@ class StageCfg:
     start_yaw_noise_rad: float = 0.035
     #: The part's offset in the fingers from its grasp, m (uniform, each way).
     in_hand_noise_m: float = 0.001
+    #: How far the expert turns the part each way about its approach while it is blocked, rad
+    #: (a gear finding its mate's teeth); 0 for none.
+    search_turn_rad: float = 0.0
     randomization: RandomizationCfg = RandomizationCfg()
 
 
@@ -631,8 +634,14 @@ class StageExpert:
             + env.approach * self.depth.unsqueeze(-1)
             + circle * across * inserting.unsqueeze(-1)
         )
+        # Turned back and forth about the approach while blocked, as far as the stage allows.
+        sweep = env.cfg.stage.search_turn_rad * torch.clamp(self.stall, max=1.0)
+        turn = sweep * torch.sin(3.0 * self.stall) * inserting
+        want_quat = math_utils.quat_mul(
+            math_utils.quat_from_angle_axis(turn, env.approach), env.goal_quat
+        )
         target_pos, target_quat = math_utils.combine_frame_transforms(
-            want, env.goal_quat, self.in_part_pos, self.in_part_quat
+            want, want_quat, self.in_part_pos, self.in_part_quat
         )
         # Backing off: straight up the approach from where the TCP is, the fingers open.
         retreating = self.phase == self.RETREAT
