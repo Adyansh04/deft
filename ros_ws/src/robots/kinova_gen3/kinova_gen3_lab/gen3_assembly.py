@@ -1,0 +1,115 @@
+"""The Kinova Gen3's stages of the gearbox task as vectorized environments (deft_lab.assembly).
+
+The Gen3 and its Robotiq 2F-85 come from the same URDF as in gen3_insertion.py, under joint
+position drives with the gains the simulator gives them (kinova_gen3_bringup's sim.yaml), so the
+expert's joint targets move the arm as the stack's controllers do in Isaac Sim. Python because
+Isaac Lab is Python.
+"""
+
+from __future__ import annotations
+
+import isaaclab.sim as sim_utils
+from deft_lab.assembly import ArmCfg, AssemblyStageEnv, AssemblyStageEnvCfg, StageCfg
+from isaaclab.actuators import ImplicitActuatorCfg
+from isaaclab.sensors import TiledCameraCfg
+from isaaclab.utils import configclass
+
+from .gen3_insertion import (
+    ARM_JOINTS,
+    GEN3_ROBOT,
+    GRIPPER_MIMIC,
+    KNUCKLE_CLOSED,
+    RESET_JOINTS,
+    ROOT,
+    gripper_opening_table,
+    prepare_urdf,
+)
+
+#: The gearbox stages that insert a part straight along its approach.
+GEARBOX_INSERT_STAGES = ('shaft', 'gear_a', 'gear_b', 'slider')
+
+_KNUCKLES = 'robotiq_85_(left|right)_knuckle_joint'
+_LINKAGE = 'robotiq_85_(left|right)_(inner_knuckle|finger_tip)_joint'
+
+#: The Gen3 under sim.yaml's position drives: N m/rad and N m s/rad, Kinova's torque and speed
+#: limits; the knuckles soft (their spring is the grip), the linkage stiff on its mimics.
+GEN3_POSITION_ROBOT = GEN3_ROBOT.replace(
+    actuators={
+        'gen3_shoulder': ImplicitActuatorCfg(
+            joint_names_expr=['joint_[1-4]'],
+            stiffness=10000.0,
+            damping=100.0,
+            joint_effort_limit=39.0,
+            joint_velocity_limit=1.3963,
+        ),
+        'gen3_wrist': ImplicitActuatorCfg(
+            joint_names_expr=['joint_[5-7]'],
+            stiffness=3000.0,
+            damping=30.0,
+            joint_effort_limit=9.0,
+            joint_velocity_limit=1.2218,
+        ),
+        'robotiq_knuckles': ImplicitActuatorCfg(
+            joint_names_expr=[_KNUCKLES],
+            stiffness=5.0,
+            damping=1.0,
+            joint_effort_limit=5.0,
+            joint_velocity_limit=2.0,
+        ),
+        'robotiq_linkage': ImplicitActuatorCfg(
+            joint_names_expr=[_LINKAGE],
+            stiffness=500.0,
+            damping=5.0,
+            joint_effort_limit=50.0,
+            joint_velocity_limit=2.0,
+        ),
+    }
+)
+
+_OPENING_KNUCKLE, _OPENING_WIDTH = gripper_opening_table()
+
+GEN3_ARM = ArmCfg(
+    robot=GEN3_POSITION_ROBOT,
+    arm_joints=ARM_JOINTS,
+    tcp_body='tcp',
+    gripper_mimic=GRIPPER_MIMIC,
+    knuckle_closed=KNUCKLE_CLOSED,
+    opening_knuckle_rad=[float(v) for v in _OPENING_KNUCKLE],
+    opening_width_m=[float(v) for v in _OPENING_WIDTH],
+    ik_seed_joints=RESET_JOINTS,
+    pad_bodies=['robotiq_85_(left|right)_finger_tip_link'],
+)
+
+
+#: The vision module's colour camera where the URDF puts camera_color_frame (an optical frame,
+#: on end_effector_link turned half a turn about z), at the stack's recorded 640 x 360: Kinova's
+#: 68.7 degree diagonal at 1280 x 720 is fx 1074.3 px, so 537.15 px here (17.588 mm over 20.955).
+GEN3_WRIST_CAMERA = TiledCameraCfg(
+    prim_path='{ENV_REGEX_NS}/Robot/end_effector_link/wrist_camera',
+    offset=TiledCameraCfg.OffsetCfg(
+        pos=(0.0, 0.05639, -0.00305), rot=(0.0, 0.0, 1.0, 0.0), convention='ros'
+    ),
+    data_types=['rgb'],
+    spawn=sim_utils.PinholeCameraCfg(
+        focal_length=17.588, horizontal_aperture=20.955, clipping_range=(0.05, 10.0)
+    ),
+    width=640,
+    height=360,
+)
+
+
+@configclass
+class Gen3GearboxShaftCfg(AssemblyStageEnvCfg):
+    """The shaft into the base's hex socket."""
+
+    arm = GEN3_ARM
+    camera = GEN3_WRIST_CAMERA
+    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='shaft')
+
+
+class Gen3AssemblyStageEnv(AssemblyStageEnv):
+    """A gearbox stage on the Gen3: writes the URDF it imports first."""
+
+    def __init__(self, cfg: AssemblyStageEnvCfg, render_mode: str | None = None, **kwargs):
+        prepare_urdf()
+        super().__init__(cfg, render_mode, **kwargs)

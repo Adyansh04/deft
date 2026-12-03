@@ -16,6 +16,17 @@ docker exec -w /deft/data/lab -e PYTHONPATH=/deft/lab:/deft/ros_ws/src/robots/ki
 It needs the simulator's robot files first, as the simulator does (`kinova_gen3_bringup`'s
 README): `data/sim/kinova_gen3.urdf` and `data/sim/robotiq_description`.
 
+`Gen3-Gearbox-Shaft` is the gearbox's shaft stage (`deft_lab.assembly`, `gen3_assembly.py`): the
+shaft in the 2F-85 above the base's hex socket, the arm under the simulator's joint position
+drives (`kinova_gen3_bringup`'s `sim.yaml`), the vision module's colour camera at 640 x 360 on
+`end_effector_link`. Its scripted expert runs in many environments at once:
+
+```bash
+docker exec -w /deft/data/lab -e PYTHONPATH=/deft/lab:/deft/ros_ws/src/robots/kinova_gen3 deft-sim \
+    /isaaclab/isaaclab.sh -p /deft/lab/run_stage_expert.py --task Gen3-Gearbox-Shaft \
+    --num_envs 32 --rounds 3 --register kinova_gen3_lab.register
+```
+
 - The arm: the URDF the stack and the simulator use, imported with its fixed links kept so `tcp`
   is a body, without the camera frames, with a `force_sensor` frame between the flange and the
   gripper. Torque-controlled through FORGE's task-space impedance controller, capped at Kinova's
