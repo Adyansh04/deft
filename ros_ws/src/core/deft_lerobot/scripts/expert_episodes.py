@@ -18,6 +18,9 @@ stage's contacts are allowed in MoveIt's scene for its duration, and an episode 
 part ends at its goal on its mate (the simulator's ground truth). The gripper then opens, the arm
 goes back to ready and the parts to their start.
 
+With --dataset (the recorder's), a kept episode waits until the recorder has saved it: the recorder
+reads no marker while it saves, and would miss an episode that starts and ends meanwhile.
+
 Python: it sequences ROS services and actions a few times a minute (data generation).
 """
 
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import math
 import os
 import random
@@ -314,6 +318,30 @@ def judge(expert: Expert, part: str, mate: str, goal: np.ndarray) -> tuple[bool,
     )
 
 
+def saved_episodes(root: Path) -> int:
+    """Return the episodes a LeRobot dataset holds by its meta/info.json, 0 before it has one."""
+    try:
+        return int(json.loads((root / 'meta' / 'info.json').read_text())['total_episodes'])
+    except (OSError, ValueError, KeyError):
+        return 0
+
+
+def wait_saved(root: Path, before: int, limit_s: float) -> bool:
+    """Wait until a dataset holds more than ``before`` episodes; return whether it did in time.
+
+    Args:
+        root: The dataset's directory.
+        before: Its episodes before the one waited for.
+        limit_s: The longest wait, in seconds.
+    """
+    deadline = time.monotonic() + limit_s
+    while saved_episodes(root) <= before:
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.5)
+    return True
+
+
 def main() -> int:
     """Run the episodes; return 0 when every one ran, kept or not."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -331,6 +359,10 @@ def main() -> int:
     parser.add_argument('--task-file', default='/deft/tasks/assembly/task.yaml')
     parser.add_argument('--images', default='wrist:480x640,overhead:360x640')
     parser.add_argument('--effort', action='store_true', help='The policy observes efforts')
+    parser.add_argument(
+        '--dataset', type=Path, help="The recorder's dataset: a kept episode waits for its save"
+    )
+    parser.add_argument('--save-limit-s', type=float, default=300.0, help='Longest save wait, s')
     args = parser.parse_args(rclpy.utilities.remove_ros_args(sys.argv)[1:])
     rclpy.init(args=sys.argv)
     node = rclpy.create_node('expert_episodes')
@@ -363,6 +395,7 @@ def main() -> int:
                 )
                 success = result is not None and result.success
                 reason = 'done' if success else (result.message if result else 'no result')
+            before = saved_episodes(args.dataset) if args.dataset else 0
             expert.mark(f'{"keep" if success else "discard"}:{n}')
             kept += success
             log.info(
@@ -371,6 +404,8 @@ def main() -> int:
             )
             # The recorder reads the verdict at its own rate: hold it a moment.
             time.sleep(1.0)
+            if success and args.dataset and not wait_saved(args.dataset, before, args.save_limit_s):
+                log.warning(f'Episode {n}: not saved after {args.save_limit_s:.0f} s')
             if not success and not args.policy:
                 recover(expert, args, spec)
         expert.mark('end')

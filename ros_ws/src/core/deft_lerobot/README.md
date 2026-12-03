@@ -67,8 +67,13 @@ HF_HUB_OFFLINE=1 PYTHONPATH=$PWD /opt/lerobot-venv/bin/python record_episodes.py
     --root /deft/data/lerobot/assembly_ring --repo-id local/assembly_ring \
     --images wrist:480x640,overhead:360x640 --effort --episodes 20 &
 ros2 run deft_lerobot expert_episodes.py --stage ring --episodes 20 \
-    --task "Put the ring on the post" --ros-args -p use_sim_time:=true
+    --task "Put the ring on the post" --dataset /deft/data/lerobot/assembly_ring \
+    --ros-args -p use_sim_time:=true
 ```
+
+`--dataset` names the recorder's dataset: after a kept episode the expert waits (up to
+`--save-limit-s`, 300 s) until the recorder has saved it, since the recorder reads no marker while
+it saves and would miss an episode that started and ended meanwhile.
 
 Pick-and-carry demonstrations for another robot, here the Kinova Gen3 (its bringup's profile and
 its overlay for the bridge, which names its camera), with the simulator on the Gen3's config and
