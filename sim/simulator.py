@@ -336,8 +336,10 @@ def simulate(
         if depth is not None:
             depth.step(SimulationManager.get_simulation_time())
         truth.publish(SimulationManager.get_simulation_time(), arm.valid_sim_view())
-        if reset is not None:
-            reset.apply(arm.valid_sim_view())
+        if reset is not None and reset.apply(arm.valid_sim_view()):
+            # The new poses go out at once: a slow simulation takes seconds of wall time to reach
+            # the next period, and what waits for the reset would see the parts where they were.
+            truth.publish(SimulationManager.get_simulation_time(), arm.valid_sim_view(), now=True)
         now = time.perf_counter()
         if now - wall0 > status_period_s:
             sim_now = SimulationManager.get_simulation_time()

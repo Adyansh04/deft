@@ -131,13 +131,13 @@ class GroundTruth:
         self.view = None
         self.sim_view = None
 
-    def publish(self, t_s: float, sim_view) -> None:
-        """Publish the poses if a period has passed; a new physics view rebuilds the body view."""
+    def publish(self, t_s: float, sim_view, now: bool = False) -> None:
+        """Publish the poses every period, or now; a new physics view rebuilds the body view."""
         # Stop and Play restart simulation time at 0.
         if t_s < self.last_s:
             self.next_s = 0.0
         self.last_s = t_s
-        if not self.paths or sim_view is None or t_s < self.next_s:
+        if not self.paths or sim_view is None or (t_s < self.next_s and not now):
             return
         if self.sim_view is not sim_view:
             self.view, self.sim_view = sim_view.create_rigid_body_view(self.paths), sim_view
@@ -232,14 +232,14 @@ class TaskReset:
         )
         return response
 
-    def apply(self, sim_view) -> None:
-        """Set the parts where a pending reset puts them, at rest (simulation loop)."""
+    def apply(self, sim_view) -> bool:
+        """Set the parts where a pending reset puts them, at rest; return whether it did (loop)."""
         if sim_view is None:
-            return
+            return False
         with self.lock:
             poses, self.pending = self.pending, None
         if poses is None:
-            return
+            return False
         if self.sim_view is not sim_view:
             self.view, self.sim_view = sim_view.create_rigid_body_view(self.paths), sim_view
         like = self.view.get_transforms()
@@ -249,3 +249,4 @@ class TaskReset:
             _like_view(np.zeros((len(self.paths), 6), dtype=np.float32), like), indices
         )
         self.applied.set()
+        return True
