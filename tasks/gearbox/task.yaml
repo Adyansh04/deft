@@ -180,11 +180,12 @@ stages:
     motion: twist
     twist_deg: -45
     contacts: [[cap, shaft], [cap, gear_a], [cap, tray]]
-  # Across the handle, the fingertips 2 mm above the base's top; brought to 90 mm beyond its stop
-  # along the base's +x, past the rail's open end, and pushed along the rail to the stop.
+  # By the ends of the handle, so the rear finger pushes it along the rail (pads pushing along their
+  # faces slip once the dovetail resists), the fingertips 4 mm above the base's top; brought to
+  # 90 mm beyond its stop along the base's +x, past the rail's open end, and pushed to the stop.
   - name: slider
     part: slider
-    grasp: {xyz: [0.0, 0.0, 0.042], rpy: [180, 0, 0], opening_m: 0.022, width_m: 0.03, symmetry: 1}
+    grasp: {xyz: [0.0, 0.0, 0.042], rpy: [180, 0, 90], opening_m: 0.032, width_m: 0.05, symmetry: 1}
     approach_m: 0.09
     approach_axis: [1, 0, 0]
     release_m: 0.0
