@@ -115,6 +115,7 @@ it there. `deft_lerobot.py train` hands over to LeRobot's `lerobot-train`, and
 |---|---|---|
 | `/joint_states` | `sensor_msgs/JointState` | In |
 | `/arm_controller/controller_state` | `control_msgs/JointTrajectoryControllerState` | In: the commanded positions |
+| `/<guarded_controller>/controller_state` | `control_msgs/JointTrajectoryControllerState` | In: the commanded positions while that controller drives the arm |
 | `/wrist_camera/color/image_raw` | `sensor_msgs/Image` (rgb8 or bgr8) | In |
 | `/servo_node/delta_joint_cmds` | `control_msgs/JointJog` | Out, at 100 Hz while targets come |
 | `/servo_node/switch_command_type` | `moveit_msgs/ServoCommandType` | Called: joint jog |
@@ -126,7 +127,8 @@ is `jog_gain` (10 /s) times its distance to the target, capped at `max_jog_veloc
 when no target has come for `target_timeout_s` (0.5 s) the bridge stops jogging and Servo ramps
 the arm down. Parameters: `config/lerobot_bridge.yaml`, then the robot's profile (its arm's
 joints and trajectory controller, the gripper's joint and action) and its overlay for the bridge
-(the cameras and their topics, the gripper's deadband and effort), the robot's in
+(the cameras and their topics, the gripper's deadband and effort, `guarded_controller`), the
+robot's in
 `<robot>_bringup/config/`.
 
 ## Tests

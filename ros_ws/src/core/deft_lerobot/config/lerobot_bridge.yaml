@@ -4,6 +4,9 @@ lerobot_bridge:
     # empty: the only arm. Its trajectory controller's state is what the arm is commanded to, for
     # the teleoperator. Values tuned to the robot are in its overlay for this node.
     arm: ""
+    # A controller that drives the arm instead of the trajectory controller at times (a guarded
+    # motion controller): while it runs, its controller_state carries the commands. Empty: none.
+    guarded_controller: ""
     # Where LeRobot's plugins reach the bridge (ZMQ request-reply); the loopback only.
     endpoint: "tcp://127.0.0.1:5590"
     joint_state_topic: "/joint_states"
