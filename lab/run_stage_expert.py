@@ -33,16 +33,21 @@ parser.add_argument('--register', required=True, help='module.function that regi
 parser.add_argument('--no_camera', action='store_true', help='Run without the wrist camera')
 parser.add_argument('--record', type=Path, help='Directory for the successful episodes')
 parser.add_argument('--text', default='', help="The episodes' task text, for the dataset")
+parser.add_argument(
+    '--video', type=Path, help='Directory for an overview of every environment (frames as numpy)'
+)
 AppLauncher.add_app_launcher_args(parser)
 args = parser.parse_args()
 # The scene's camera is added when the task is made, after the launcher scans for cameras.
-args.enable_cameras = not args.no_camera
+args.enable_cameras = not args.no_camera or args.video is not None
 app = AppLauncher(args).app
 
 import gymnasium as gym  # noqa: E402  (after the app starts)
+import isaaclab.sim as sim_utils  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from deft_lab.assembly import StageExpert  # noqa: E402
+from isaaclab.sensors import CameraCfg  # noqa: E402
 from isaaclab_tasks.utils import parse_env_cfg  # noqa: E402
 
 
@@ -61,7 +66,23 @@ def main() -> None:
     cfg = parse_env_cfg(args.task, device=args.device, num_envs=args.num_envs)
     if args.no_camera:
         cfg.camera = None
+    if args.video:
+        # One camera over the whole grid of environments, placed once they are laid out.
+        cfg.scene.overview = CameraCfg(
+            prim_path='/World/Overview',
+            data_types=['rgb'],
+            spawn=sim_utils.PinholeCameraCfg(focal_length=18.0, clipping_range=(0.1, 200.0)),
+            width=1280,
+            height=720,
+        )
     env = gym.make(args.task, cfg=cfg).unwrapped
+    overview = []
+    if args.video:
+        origins = env.scene.env_origins
+        centre = origins.mean(0)
+        extent = float((origins.max(0).values - origins.min(0).values).norm()) + 2.0
+        eye = centre + torch.tensor([-0.45, -0.55, 0.35], device=env.device) * extent
+        env.scene['overview'].set_world_poses_from_view(eye.unsqueeze(0), centre.unsqueeze(0))
     expert = StageExpert(env)
     n = env.num_envs
     steps_max = int(env.max_episode_length) + 1
@@ -86,6 +107,9 @@ def main() -> None:
             if wrist is not None:
                 wrist[step] = obs['wrist'].cpu().numpy()
             obs, _, _, truncated, _ = env.step(action)
+            if args.video:
+                rgb = env.scene['overview'].data.output['rgb']
+                overview.append(getattr(rgb, 'torch', rgb)[0, ..., :3].cpu().numpy())
             done = expert.done().cpu().numpy()
             finished[(finished < 0) & done] = step
             step += 1
@@ -124,6 +148,10 @@ def main() -> None:
         flush=True,
     )
     writer.shutdown()
+    if args.video:
+        args.video.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(args.video / 'overview.npz', frames=np.stack(overview))
+        print(f'{len(overview)} overview frames in {args.video}', flush=True)
     env.close()
 
 
