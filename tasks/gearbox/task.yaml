@@ -128,7 +128,11 @@ stages:
     guide:
       {from_m: 0.018, step_m: 0.003, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
        spiral_m: 0.0005, tries: 6}
-    contacts: [[shaft, base], [shaft, tray]]
+    # MoveIt's fingertip meshes reach the thread post 50 mm away, which the real fingers clear by
+    # some 10 mm: the opened fingers may touch the base so the arm can rise from it.
+    contacts:
+      [[shaft, base], [shaft, tray], [robotiq_85_left_finger_tip_link, base],
+       [robotiq_85_right_finger_tip_link, base]]
   # Across its teeth, the fingers along y, away from the post; its keyways pass the shaft's lugs.
   - name: gear_a
     part: gear_a
@@ -171,13 +175,13 @@ stages:
     contacts: [[nut, base], [nut, gear_b], [nut, tray]]
   # Across its round sides (fingers along the part's y), which keeps the fingers off the nut while
   # it turns, high enough that the fingertips stay 5 mm above gear A; pushed down with its slots on
-  # the lugs, then turned 45 degrees clockwise, aimed 0.4 mm above gear A (the arm sags some 0.25 mm
-  # here; the lugs have 0.3 mm of play in the cap's run): a position move pressed onto gear A stalls.
+  # the lugs, then turned 45 degrees clockwise pressed onto gear A (the lugs have 0.3 mm of play in
+  # the cap's run, so the twist is compliant where the robot has a guarded motion controller).
   - name: cap
     part: cap
     grasp: {xyz: [0.0, 0.0, 0.037], rpy: [180, 0, 0], opening_m: 0.019, width_m: 0.03, symmetry: 2}
     approach_m: 0.03
-    release_m: 0.0004
+    release_m: 0.0
     motion: twist
     twist_deg: -45
     contacts: [[cap, shaft], [cap, gear_a], [cap, tray]]
