@@ -752,11 +752,17 @@ class StageExpert:
         # Turned back and forth about the approach while blocked, as far as the stage allows.
         sweep = env.cfg.stage.search_turn_rad * torch.clamp(self.stall, max=1.0)
         turn = sweep * torch.sin(3.0 * self.stall) * inserting
-        # A twisting part turns from its entry into its goal at the twist rate, pressed on.
+        # A twisting part turns from its entry into its goal at the twist rate, pressed on, until
+        # it is seen there: the hand up to a quarter past the twist, where the part lags in the
+        # fingers.
         twist = env.twist_rad
-        turned = (self.turned + self.twist_rad_s * dt * np.sign(twist)).clamp(
-            min(0.0, twist), max(0.0, twist)
+        _, part_quat = env.part_pose()
+        to_goal = math_utils.quat_mul(env.goal_quat, math_utils.quat_inv(part_quat))
+        short_rad = (math_utils.axis_angle_from_quat(to_goal) * env.approach).sum(-1) * np.sign(
+            twist
         )
+        rate = torch.where(short_rad > 0.0, self.twist_rad_s * dt, 0.0)
+        turned = (self.turned.abs() + rate).clamp(max=1.25 * abs(twist)) * np.sign(twist)
         self.turned = torch.where(twisting, turned, self.turned)
         want_quat = math_utils.quat_mul(
             math_utils.quat_from_angle_axis(turn + self.turned, env.approach), env.entry_quat
@@ -789,7 +795,9 @@ class StageExpert:
         seated = env.seated()
         start_twist = inserting & env.placed() & ~seated
         self.phase = torch.where(start_twist, self.TWIST, self.phase)
-        start_release = (inserting | twisting) & seated
+        # A twisted part is let go within a degree of its goal, for the fingers' give as they open.
+        turned_in = (short_rad.abs() < 0.0175) | (self.turned.abs() >= 1.25 * abs(twist))
+        start_release = (inserting | twisting) & seated & (turned_in if twist else True)
         self.phase = torch.where(start_release, self.RELEASE, self.phase)
         self.timer = torch.where(start_release, torch.zeros_like(self.timer), self.timer)
         self.knuckle = torch.where(
