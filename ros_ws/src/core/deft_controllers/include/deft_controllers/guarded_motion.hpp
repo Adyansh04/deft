@@ -145,7 +145,8 @@ struct ScrewGoal
     Eigen::Vector3d axis{-Eigen::Vector3d::UnitZ()};
     /// A point of the part's axis where the screw starts, in the base frame, m.
     Eigen::Vector3d point{Eigen::Vector3d::Zero()};
-    /// The part's advance per turn, m.
+    /// The part's advance per turn, m; 0 for a twist (a bayonet): it presses on, turns max_turns
+    /// and is done, with no thread's start to find.
     double pitch_m{0.0};
     /// Right-handed: the part advances turning about the axis by the right-hand rule.
     bool right_handed{true};
@@ -268,7 +269,8 @@ public:
      * axis, so the thread centres the part. A run-down that stops (the torque about the axis
      * reaches the goal's, or the part stops advancing) after half a turn or more ends kSeated;
      * one that stops earlier backs off a quarter turn and tries again, up to the limits'
-     * screw_tries, then ends kStuck, as does one that turns max_turns. Every turn ramps under
+     * screw_tries, then ends kStuck, as does one that turns max_turns. A twist (pitch 0) presses
+     * on, turns max_turns and ends kSeated, or kStuck when held back earlier. Every turn ramps under
      * screw_turn_acceleration_rad_s2; travelled_m and turned_rad of the result give the net
      * advance and turn.
      * @param[in] goal The screw.

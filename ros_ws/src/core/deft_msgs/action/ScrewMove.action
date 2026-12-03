@@ -13,7 +13,8 @@ geometry_msgs/Vector3 axis
 # turns about the line through it.
 geometry_msgs/Point point
 
-# The thread's pitch, m: the part's advance per turn.
+# The thread's pitch, m: the part's advance per turn; 0 for a twist (a bayonet): the part is
+# pressed on, turned max_turns and done.
 float64 pitch_m
 
 # Right-handed: the part advances turning clockwise seen from behind the axis.

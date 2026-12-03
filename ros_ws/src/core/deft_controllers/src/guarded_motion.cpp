@@ -304,9 +304,9 @@ std::optional<const char *> GuardedMotion::startScrew(const ScrewGoal & goal) no
     {
         return "The screw's axis has no length";
     }
-    if (!std::isfinite(goal.pitch_m) || goal.pitch_m <= 0.0)
+    if (!std::isfinite(goal.pitch_m) || goal.pitch_m < 0.0)
     {
-        return "The screw's pitch must be positive";
+        return "The screw's pitch must not be negative";
     }
     if (!std::isfinite(goal.max_turns) || goal.max_turns <= 0.0)
     {
@@ -690,7 +690,9 @@ void GuardedMotion::stepScrew() noexcept
                     pressing_n >= kContactShare * goal.axial_force_n ? screw.contact_cycles + 1 : 0;
                 if (screw.contact_cycles >= limits_.debounce_cycles)
                 {
-                    enterScrewPhase(ScrewPhase::kBackspin);
+                    // A twist has no thread whose start to find.
+                    enterScrewPhase(
+                        goal.pitch_m > 0.0 ? ScrewPhase::kBackspin : ScrewPhase::kRunDown);
                 }
                 else if (screw.advance_m - screw.phase_advance_m > limits_.screw_approach_m)
                 {
@@ -717,6 +719,21 @@ void GuardedMotion::stepScrew() noexcept
             {
                 screw.resist_cycles = torque_nm >= goal.torque_nm ? screw.resist_cycles + 1 : 0;
                 bool stopped = screw.resist_cycles >= limits_.debounce_cycles;
+                const double turned_rad = screw.turn_rad - screw.run_turn_rad;
+                const double whole_rad = goal.max_turns * kTwoPi;
+                if (goal.pitch_m == 0.0)
+                {
+                    // A twist ends at its turn, or on its stop in the last tenth of it.
+                    if (turned_rad >= whole_rad || (stopped && turned_rad >= 0.9 * whole_rad))
+                    {
+                        endScrew(GuardedOutcome::kSeated, "");
+                    }
+                    else if (stopped)
+                    {
+                        endScrew(GuardedOutcome::kStuck, "The twist was held back before its turn");
+                    }
+                    break;
+                }
                 const double since_check_rad = screw.turn_rad - screw.check_turn_rad;
                 if (since_check_rad >= kCheckRad)
                 {
@@ -726,7 +743,6 @@ void GuardedMotion::stepScrew() noexcept
                     screw.check_turn_rad = screw.turn_rad;
                     screw.check_advance_m = screw.advance_m;
                 }
-                const double turned_rad = screw.turn_rad - screw.run_turn_rad;
                 const double advanced_m = screw.advance_m - screw.run_advance_m;
                 if (stopped)
                 {
@@ -741,7 +757,7 @@ void GuardedMotion::stepScrew() noexcept
                         enterScrewPhase(ScrewPhase::kBackOff);
                     }
                 }
-                else if (turned_rad >= goal.max_turns * kTwoPi)
+                else if (turned_rad >= whole_rad)
                 {
                     endScrew(
                         GuardedOutcome::kStuck, "The part turned its most turns without seating");
@@ -779,6 +795,15 @@ void GuardedMotion::stepScrew() noexcept
                 break;
             case ScrewPhase::kRunDown:
                 rate_rad_s = goal.turn_rate_rad_s;
+                if (goal.pitch_m == 0.0)
+                {
+                    // A twist slows down to stop at its turn, not past it.
+                    const double left_rad = std::max(
+                        0.0, (goal.max_turns * kTwoPi) - (screw.turn_rad - screw.run_turn_rad));
+                    rate_rad_s = std::min(
+                        rate_rad_s,
+                        std::sqrt(2.0 * limits_.screw_turn_acceleration_rad_s2 * left_rad));
+                }
                 along_thread = true;
                 break;
             case ScrewPhase::kBackOff:

@@ -787,6 +787,52 @@ TEST(GuardedMotion, CancelTurnsAScrewToRest)
     EXPECT_LT(std::abs(result->turned_rad - turned_at_cancel_rad), 0.04);
 }
 
+TEST(GuardedMotion, TwistPressesOnTurnsItsAngleAndSeats)
+{
+    Rig rig(arm(false, 3.0, true), kStart6);
+    const KDL::Frame before = rig.tool();
+    const Eigen::Vector3d axis = toolAxis(before);
+    auto face = std::make_shared<Thread>();
+    face->axis = axis;
+    face->centre = position(before);
+    face->threaded = false;
+    rig.wrenching = [face](const KDL::Frame & tool) {
+        return (*face)(tool);
+    };
+    ScrewGoal goal = screwAlong(axis, position(before));
+    goal.pitch_m = 0.0;
+    goal.max_turns = 0.125;
+    ASSERT_FALSE(rig.motion.startScrew(goal).has_value());
+    const auto result = rig.run(40000);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kSeated) << result->message;
+    EXPECT_NEAR(result->turned_rad, std::numbers::pi / 4.0, 0.005);  // rad: an eighth of a turn
+    EXPECT_NEAR(result->travelled_m, face->touch_m, 5e-4);          // m: pressed on the face
+}
+
+TEST(GuardedMotion, TwistHeldBackEarlyEndsStuck)
+{
+    Rig rig(arm(false, 3.0, true), kStart6);
+    const KDL::Frame before = rig.tool();
+    const Eigen::Vector3d axis = toolAxis(before);
+    auto face = std::make_shared<Thread>();
+    face->axis = axis;
+    face->centre = position(before);
+    face->threaded = false;
+    face->friction_m = 0.2;  // 0.6 N m at 3 N: past the controller's 0.3 N m
+    rig.wrenching = [face](const KDL::Frame & tool) {
+        return (*face)(tool);
+    };
+    ScrewGoal goal = screwAlong(axis, position(before));
+    goal.pitch_m = 0.0;
+    goal.max_turns = 0.125;
+    ASSERT_FALSE(rig.motion.startScrew(goal).has_value());
+    const auto result = rig.run(40000);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, GuardedOutcome::kStuck);
+    EXPECT_LT(result->turned_rad, 0.9 * std::numbers::pi / 4.0);
+}
+
 TEST(GuardedMotion, ScrewRefusesBadGoals)
 {
     Rig rig(arm(false, 3.0, true), kStart6);
@@ -795,7 +841,7 @@ TEST(GuardedMotion, ScrewRefusesBadGoals)
     goal.axis = Eigen::Vector3d::Zero();
     EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
     goal = screwAlong(kDown, at);
-    goal.pitch_m = 0.0;
+    goal.pitch_m = -0.001;
     EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
     goal = screwAlong(kDown, at);
     goal.max_turns = -1.0;
