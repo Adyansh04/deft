@@ -423,6 +423,10 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         prim.GetReferences().AddReference(usd)
         # The importer's USD leaves its physics variant unselected: no bodies, no joints.
         prim.GetVariantSet('Physics').SetVariantSelection(PHYSICS_VARIANTS[cfg['app']['engine']])
+        if cfg['app']['engine'] == 'physx':
+            joints = robot.continuous_joints(urdf)
+            count = robot.unwrap_continuous_joints(stage, '/World/robot', joints)
+            log.info(f'Continuous joints given limits, so PhysX counts their turns: {count}')
         if cfg['app']['engine'] == 'newton':
             count = robot.set_mujoco_gains(stage, '/World/robot', r['drives'])
             log.info(f'MuJoCo actuators given the drives of sim.yaml: {count}')
