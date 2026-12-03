@@ -361,6 +361,11 @@ StageRunner::Status StageRunner::place(
                         {
                             return std::unexpected(aim.error());
                         }
+                        // A compliant screw goes on to touch the thread itself.
+                        if (motion.hasGuardedController())
+                        {
+                            return {};
+                        }
                         const auto in_start = seen(stage, start);
                         if (!in_start)
                         {
@@ -370,8 +375,16 @@ StageRunner::Status StageRunner::place(
                             motion, stage, start, *in_start, 0.0, aim->correction, aim->held, 0.0);
                     })
                     .and_then([&] {
-                        return screw(
-                            motion, stage, mate, grasp.in_part, grasp.start_left, phase, cancelled);
+                        return motion.hasGuardedController()
+                                   ? screwCompliant(motion, stage, start, grasp.start_left, phase)
+                                   : screw(
+                                         motion,
+                                         stage,
+                                         mate,
+                                         grasp.in_part,
+                                         grasp.start_left,
+                                         phase,
+                                         cancelled);
                     });
             case StageMotion::kTwist:
                 phase("twisting");
@@ -521,6 +534,35 @@ StageRunner::Status StageRunner::turn(
         {
             return moved;
         }
+    }
+    return {};
+}
+
+StageRunner::Status StageRunner::screwCompliant(
+    ArmMotion & motion,
+    const Stage & stage,
+    const Eigen::Isometry3d & start,
+    double from,
+    const Phase & phase) const
+{
+    phase("screwing");
+    // The part advances against its approach, down the thread's axis; the thread's start may lie
+    // up to a turn above where the screw starts.
+    const Eigen::Vector3d axis = -(start.linear() * stage.approach_axis);
+    const auto screwed = motion.screw(axis, stage.pitch_m, (from * stage.turns) + 1.0);
+    if (!screwed)
+    {
+        return std::unexpected(screwed.error());
+    }
+    if (!screwed->seated)
+    {
+        return std::unexpected(
+            std::format(
+                "the thread did not take {}: {} ({:.2f} turns, {:.1f} mm on)",
+                stage.part,
+                screwed->why,
+                screwed->turned_rad / (2.0 * std::numbers::pi),
+                1000.0 * screwed->advanced_m));
     }
     return {};
 }

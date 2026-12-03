@@ -14,6 +14,7 @@
 #include <control_msgs/action/parallel_gripper_command.hpp>
 #include <controller_manager_msgs/srv/switch_controller.hpp>
 #include <deft_msgs/action/guarded_move.hpp>
+#include <deft_msgs/action/screw_move.hpp>
 #include <moveit/move_group_interface/move_group_interface.hpp>
 #include <moveit_msgs/srv/get_position_ik.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -83,6 +84,18 @@ struct GuardedMove
     double travelled_m{0.0};
     /// The force the TCP exerted when it stopped, in the planning frame, N.
     Eigen::Vector3d force_n{Eigen::Vector3d::Zero()};
+};
+
+/** @brief How a screw ended. */
+struct Screwed
+{
+    /// Whether the part seated; false when the thread did not take it.
+    bool seated{false};
+    /// The net turn the way that advances the part, rad, and its advance along the axis, m.
+    double turned_rad{0.0};
+    double advanced_m{0.0};
+    /// Why it did not seat.
+    std::string why;
 };
 
 /**
@@ -155,6 +168,31 @@ public:
         bool keep_tare = false);
 
     /**
+     * @brief Screws the held part along a right-handed thread with the arm compliant.
+     * @details The guarded motion controller goes along the axis until the part presses on the
+     * thread, turns it back until it drops into the thread's start, then turns it on under a
+     * light force along the axis while the arm gives way across it, until the torque rises or
+     * the part stops advancing; a jam is backed off and tried again. Forces, rates and tries are
+     * the controller's. Like guarded(), the controller keeps the arm until the next MoveIt move.
+     *
+     * @param[in] axis The way the part advances, in the planning frame, through the TCP; any
+     * length.
+     * @param[in] pitch_m The thread's advance per turn, m.
+     * @param[in] max_turns The most turns of a run-down.
+     *
+     * @return Whether it seated and how far it got, or why it failed (no guarded controller, a
+     * refused switch or goal, a fault, a stop).
+     */
+    [[nodiscard]] std::expected<Screwed, std::string> screw(
+        const Eigen::Vector3d & axis, double pitch_m, double max_turns);
+
+    /// @brief Whether the robot has a guarded motion controller, for guarded() and screw().
+    [[nodiscard]] bool hasGuardedController() const noexcept
+    {
+        return guarded_client_ != nullptr;
+    }
+
+    /**
      * @brief Joint positions near the current ones that put the TCP at a pose without collisions.
      * @details The nearest of several answers of MoveIt's IK, each joint without limits turned to
      * the value nearest its current one. Blocks for up to six IK timeouts.
@@ -223,6 +261,17 @@ private:
     [[nodiscard]] std::expected<void, std::string> planAndRun(const char * what);
     // Hands the arm to a controller unless it already has it.
     [[nodiscard]] std::expected<void, std::string> useController(Controller wanted);
+    // The guarded motion controller's frame from the planning frame, or nothing without a state.
+    [[nodiscard]] std::optional<Eigen::Matrix3d> planningFromBase();
+    // Sends a goal to one of the guarded motion controller's actions and waits for its result;
+    // a stop, or twice the expected time and a margin, cancels it.
+    template <typename ActionT>
+    [[nodiscard]] std::
+        expected<typename rclcpp_action::ClientGoalHandle<ActionT>::WrappedResult, std::string>
+        runGoal(
+            rclcpp_action::Client<ActionT> & client,
+            const typename ActionT::Goal & goal,
+            double expected_s);
 
     rclcpp::Node::SharedPtr node_;
     MotionSettings settings_;
@@ -231,6 +280,7 @@ private:
     rclcpp_action::Client<control_msgs::action::ParallelGripperCommand>::SharedPtr gripper_client_;
     rclcpp::Client<controller_manager_msgs::srv::SwitchController>::SharedPtr switch_client_;
     rclcpp_action::Client<deft_msgs::action::GuardedMove>::SharedPtr guarded_client_;
+    rclcpp_action::Client<deft_msgs::action::ScrewMove>::SharedPtr screw_client_;
     // The bringup starts the trajectory controller; only this object switches it.
     Controller active_{Controller::kTrajectory};
     std::atomic<bool> stopped_{false};

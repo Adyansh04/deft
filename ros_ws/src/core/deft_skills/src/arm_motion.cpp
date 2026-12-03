@@ -74,6 +74,8 @@ ArmMotion::ArmMotion(const rclcpp::Node::SharedPtr & node, MotionSettings settin
             settings_.controller_manager + "/switch_controller");
         guarded_client_ = rclcpp_action::create_client<deft_msgs::action::GuardedMove>(
             node_, "/" + settings_.guarded_controller + "/guarded_move");
+        screw_client_ = rclcpp_action::create_client<deft_msgs::action::ScrewMove>(
+            node_, "/" + settings_.guarded_controller + "/screw");
     }
 }
 
@@ -406,17 +408,12 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
     {
         return std::unexpected("guarded move: no earlier tare to keep");
     }
-    const auto state = group_.getCurrentState(1.0);
-    if (!state)
+    const auto planning_from_base = planningFromBase();
+    if (!planning_from_base)
     {
         return std::unexpected("guarded move: no current robot state");
     }
-    // The controller's lines are in its base frame: turn the direction into it.
-    const Eigen::Matrix3d planning_from_base =
-        (state->getFrameTransform(settings_.planning_frame).inverse()
-         * state->getFrameTransform(settings_.guarded_base_frame))
-            .linear();
-    const Eigen::Vector3d along = planning_from_base.transpose() * direction;
+    const Eigen::Vector3d along = planning_from_base->transpose() * direction;
     if (auto taken = useController(Controller::kGuarded); !taken)
     {
         return std::unexpected("guarded move: " + taken.error());
@@ -438,16 +435,114 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
     pressing.threshold = force_n;
     goal.stop_when = {pressing};
     goal.keep_tare = keep_tare;
-    auto accepted = guarded_client_->async_send_goal(goal);
+    // At 5 mm/s, slower than any controller's default, a move covers its distance well inside
+    // the wait; a jammed one is cancelled.
+    const auto finished =
+        runGoal(*guarded_client_, goal, distance_m / (speed_m_s > 0.0 ? speed_m_s : 0.005));
+    if (!finished)
+    {
+        return std::unexpected("guarded move: " + finished.error());
+    }
+    const auto & wrapped = *finished;
+    if (wrapped.code != rclcpp_action::ResultCode::SUCCEEDED || !wrapped.result)
+    {
+        const bool said = wrapped.result && !wrapped.result->message.empty();
+        return std::unexpected(
+            "guarded move: " + (said ? wrapped.result->message : std::string("aborted")));
+    }
+    const auto & force = wrapped.result->wrench.force;
+    return GuardedMove{
+        .stopped = wrapped.result->outcome == Action::Result::STOPPED,
+        .travelled_m = wrapped.result->travelled_m,
+        .force_n = *planning_from_base * Eigen::Vector3d(force.x, force.y, force.z)};
+}
+
+std::expected<Screwed, std::string> ArmMotion::screw(
+    const Eigen::Vector3d & axis, double pitch_m, double max_turns)
+{
+    using Action = deft_msgs::action::ScrewMove;
+    if (stopped_.exchange(false))
+    {
+        return std::unexpected("screw: stopped");
+    }
+    if (!screw_client_)
+    {
+        return std::unexpected("screw: the robot has no guarded motion controller");
+    }
+    const auto planning_from_base = planningFromBase();
+    if (!planning_from_base)
+    {
+        return std::unexpected("screw: no current robot state");
+    }
+    const Eigen::Vector3d along = planning_from_base->transpose() * axis;
+    if (auto taken = useController(Controller::kGuarded); !taken)
+    {
+        return std::unexpected("screw: " + taken.error());
+    }
+    if (!screw_client_->wait_for_action_server(settings_.service_wait))
+    {
+        return std::unexpected("screw: the guarded motion controller offers no screw");
+    }
+
+    Action::Goal goal;
+    goal.axis.x = along.x();
+    goal.axis.y = along.y();
+    goal.axis.z = along.z();
+    goal.pitch_m = pitch_m;
+    goal.right_handed = true;
+    goal.max_turns = max_turns;
+    // Four tries of a turn back and max_turns on, at 0.2 rad/s, slower than any controller's
+    // default, end well inside the wait.
+    constexpr double kSlowestTurnRadS = 0.2;
+    constexpr double kTries = 4.0;
+    const double expected_s =
+        kTries * (max_turns + 1.0) * 2.0 * std::numbers::pi / kSlowestTurnRadS;
+    const auto finished = runGoal(*screw_client_, goal, expected_s);
+    if (!finished)
+    {
+        return std::unexpected("screw: " + finished.error());
+    }
+    const auto & result = finished->result;
+    if (!result)
+    {
+        return std::unexpected("screw: no result");
+    }
+    if (result->outcome != Action::Result::SEATED && result->outcome != Action::Result::STUCK)
+    {
+        return std::unexpected(
+            "screw: " + (result->message.empty() ? std::string("aborted") : result->message));
+    }
+    return Screwed{
+        .seated = result->outcome == Action::Result::SEATED,
+        .turned_rad = result->turned_rad,
+        .advanced_m = result->advanced_m,
+        .why = result->message};
+}
+
+std::optional<Eigen::Matrix3d> ArmMotion::planningFromBase()
+{
+    const auto state = group_.getCurrentState(1.0);
+    if (!state)
+    {
+        return std::nullopt;
+    }
+    return (state->getFrameTransform(settings_.planning_frame).inverse()
+            * state->getFrameTransform(settings_.guarded_base_frame))
+        .linear();
+}
+
+template <typename ActionT>
+std::expected<typename rclcpp_action::ClientGoalHandle<ActionT>::WrappedResult, std::string>
+ArmMotion::runGoal(
+    rclcpp_action::Client<ActionT> & client, const typename ActionT::Goal & goal, double expected_s)
+{
+    auto accepted = client.async_send_goal(goal);
     if (accepted.wait_for(settings_.service_wait) != std::future_status::ready || !accepted.get())
     {
-        return std::unexpected("guarded move: the controller refused the goal");
+        return std::unexpected("the controller refused the goal");
     }
     const auto handle = accepted.get();
-    auto result = guarded_client_->async_get_result(handle);
-    // At 5 mm/s, slower than any controller's default, a move covers its distance well inside
-    // this; a jammed one is cancelled.
-    const double expected_s = distance_m / (speed_m_s > 0.0 ? speed_m_s : 0.005);
+    auto result = client.async_get_result(handle);
     const auto deadline =
         std::chrono::steady_clock::now()
         + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
@@ -457,35 +552,25 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
     {
         if (stopped_.load() || std::chrono::steady_clock::now() > deadline)
         {
-            (void)guarded_client_->async_cancel_goal(handle);
+            (void)client.async_cancel_goal(handle);
             cancelled = true;
             if (result.wait_for(kGuardedCancelWait) != std::future_status::ready)
             {
-                return std::unexpected("guarded move: the arm did not come to rest after a cancel");
+                return std::unexpected("the arm did not come to rest after a cancel");
             }
             break;
         }
     }
-    const auto & wrapped = result.get();
+    auto wrapped = result.get();
     if (wrapped.code != rclcpp_action::ResultCode::SUCCEEDED)
     {
         stopped_.store(false);
-        std::string why = "aborted";
         if (cancelled)
         {
-            why = "stopped";
+            return std::unexpected("stopped");
         }
-        else if (wrapped.result && !wrapped.result->message.empty())
-        {
-            why = wrapped.result->message;
-        }
-        return std::unexpected("guarded move: " + why);
     }
-    const auto & force = wrapped.result->wrench.force;
-    return GuardedMove{
-        .stopped = wrapped.result->outcome == Action::Result::STOPPED,
-        .travelled_m = wrapped.result->travelled_m,
-        .force_n = planning_from_base * Eigen::Vector3d(force.x, force.y, force.z)};
+    return wrapped;
 }
 
 void ArmMotion::clearStop()

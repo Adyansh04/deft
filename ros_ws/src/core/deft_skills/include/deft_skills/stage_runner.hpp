@@ -126,11 +126,13 @@ struct StageSettings
  * there), grasps it with the grasp of its symmetry that the arm reaches at the part and above its
  * mate (a screw may start up to a turn higher up its thread for that) and lifts it. It then looks
  * where the part sits in the fingers (in the scene, let go of for a moment) and brings it, not
- * the grasp, above its mate and down onto it in a straight line. A screw then turns the part in straight moves of
- * `screw_step_rad` from where MoveIt's scene sees it, pressed a little below the height its thread
- * gives it, so the thread sets the descent, until it is seated; whenever the wrist nears its limit
- * the fingers let go, the wrist turns back half a turn and the fingers take the part again at
- * the grasp's height on it. A twist turns the part in place in moves of at most
+ * the grasp, above its mate and down onto it in a straight line. A screw then runs on a robot
+ * with a guarded motion controller as a compliant screw (ArmMotion::screw()) from its guide's
+ * alignment out of contact; without one, it turns the part in straight moves of `screw_step_rad`
+ * from where MoveIt's scene sees it, pressed a little below the height its thread gives it, so
+ * the thread sets the descent, until it is seated, and whenever the wrist nears its limit the
+ * fingers let go, the wrist turns back half a turn and the fingers take the part again at the
+ * grasp's height on it. A twist turns the part in place in moves of at most
  * `max_turn_step_rad`. An insert with a guide (InsertGuide) goes its last millimetres in moves from
  * where the scene sees the part, searching round the axis where it sticks. The
  * fingers let go, the arm rises and the part's pose is checked against its goal. The fingers may
@@ -247,6 +249,14 @@ private:
         const Eigen::Isometry3d & grasp,
         double from,
         double to) const;
+    // Screws the part from where it is through the guarded motion controller; `start` is where
+    // the part's screw starts, `from` its share of the turns to the seat.
+    [[nodiscard]] Status screwCompliant(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & start,
+        double from,
+        const Phase & phase) const;
     [[nodiscard]] Status screw(
         ArmMotion & motion,
         const Stage & stage,
