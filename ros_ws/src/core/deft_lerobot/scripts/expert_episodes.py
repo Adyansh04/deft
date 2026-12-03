@@ -47,6 +47,7 @@ from deft_msgs.srv import AllowContacts, AttachPart
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import SetParameters
 from rclpy.action import ActionClient
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
@@ -182,6 +183,27 @@ class Expert:
         response = self.call(self.reset, Trigger.Request())
         if not response.success:
             raise RuntimeError(f'The simulator did not reset: {response.message}')
+
+    def settle(self, seconds: float, stall_s: float = 10.0) -> None:
+        """Wait for a time on the robot's clock, the simulator's under use_sim_time.
+
+        A slow simulator renders a scene's change in few frames a wall second; its clock counts
+        them. The wait ends early once the clock stands still for ``stall_s`` wall seconds.
+
+        Args:
+            seconds: How long to wait on the robot's clock, s.
+            stall_s: How long the clock may stand still before the wait ends, wall seconds.
+        """
+        clock = self.node.get_clock()
+        end = clock.now() + Duration(seconds=seconds)
+        last, still_since = clock.now(), time.monotonic()
+        while clock.now() < end:
+            rclpy.spin_once(self.node, timeout_sec=0.05)
+            now = clock.now()
+            if now != last:
+                last, still_since = now, time.monotonic()
+            elif time.monotonic() - still_since > stall_s:
+                return
 
 
 def quaternion_matrix(x: float, y: float, z: float, w: float) -> np.ndarray:
@@ -353,7 +375,9 @@ def main() -> int:
     )
     parser.add_argument('--seed', type=int, default=0, help='Seed of the start poses')
     parser.add_argument('--stage-limit-s', type=float, default=600.0, help='Longest stage, s')
-    parser.add_argument('--settle-s', type=float, default=1.5, help='Rest after a reset, s')
+    parser.add_argument(
+        '--settle-s', type=float, default=1.5, help="Rest after a reset, s on the robot's clock"
+    )
     parser.add_argument('--policy', help='A trained LeRobot policy (its pretrained_model) to run')
     parser.add_argument('--rollout-s', type=int, default=60, help="A policy episode's length, s")
     parser.add_argument('--task-file', default='/deft/tasks/assembly/task.yaml')
@@ -384,7 +408,8 @@ def main() -> int:
                 log.warning(f'Episode {n}: the arm did not reach {pose}; skipped')
                 continue
             expert.reset_before(args.stage)
-            time.sleep(args.settle_s)
+            # The recording starts once the reset shows in the cameras' frames.
+            expert.settle(args.settle_s)
             expert.mark(f'record:{n}:{args.task}')
             started = time.monotonic()
             if args.policy:
