@@ -248,7 +248,10 @@ Eigen::Isometry3d screwStep(
     const double drop_m = stage.pitch_m * step_rad / (2.0 * std::numbers::pi);
     Eigen::Isometry3d out = Eigen::Isometry3d::Identity();
     out.translate(
-        Eigen::Vector3d(0.0, 0.0, std::max(0.0, on_seat.translation().z() - drop_m) - preload_m));
+        Eigen::Vector3d(
+            on_seat.translation().x(),
+            on_seat.translation().y(),
+            std::max(0.0, on_seat.translation().z() - drop_m) - preload_m));
     out.rotate(on_seat.rotation());
     out.rotate(
         Eigen::AngleAxisd(std::copysign(step_rad, stageTurn(stage)), Eigen::Vector3d::UnitZ()));

@@ -564,6 +564,8 @@ StageRunner::Status StageRunner::screw(
     const double budget_rad =
         ((from * stage.turns) + settings_.screw_search_turns) * 2.0 * std::numbers::pi;
     double turned_rad = 0.0;
+    double correction_m = 0.0;
+    Eigen::Vector2d lateral_m = Eigen::Vector2d::Zero();
     phase("screwing");
     while (true)
     {
@@ -572,9 +574,10 @@ StageRunner::Status StageRunner::screw(
             return std::unexpected("cancelled");
         }
         const auto on_seat = onSeat(stage, seat);
-        if (!on_seat)
+        const auto in_seat = seen(stage, seat);
+        if (!on_seat || !in_seat)
         {
-            return std::unexpected(on_seat.error());
+            return std::unexpected(on_seat ? in_seat.error() : on_seat.error());
         }
         const double height_m = on_seat->translation().z();
         if (height_m <= settings_.screw_seated_m)
@@ -612,10 +615,18 @@ StageRunner::Status StageRunner::screw(
         const double step_rad = std::min(settings_.screw_step_rad, room_rad);
         // Each step goes from the height the turns so far give, not from where the part is seen:
         // before the thread takes it, pressed below where it is, it would sink a preload a step
-        // and meet the thread out of its phase.
-        Eigen::Isometry3d on_helix = *on_seat;
-        on_helix.translation().z() = std::max(
+        // and meet the thread out of its phase. The arm stops short of where it is sent the same
+        // way near here: the part's miss of the helix, as seen, is added to the next move.
+        const double helix_m = std::max(
             0.0, stage.pitch_m * ((from * whole_rad) - turned_rad) / (2.0 * std::numbers::pi));
+        correction_m = std::clamp(
+            correction_m + (helix_m - height_m), -stage.pitch_m / 2.0, stage.pitch_m / 2.0);
+        // Across the axis the same: the part's offset from it, as seen, is taken off the next aim.
+        lateral_m = (lateral_m - in_seat->translation().head<2>())
+                        .cwiseMax(-stage.pitch_m / 2.0)
+                        .cwiseMin(stage.pitch_m / 2.0);
+        Eigen::Isometry3d on_helix = *on_seat;
+        on_helix.translation() << lateral_m, helix_m + correction_m;
         const Eigen::Isometry3d target =
             seat * screwStep(stage, on_helix, step_rad, settings_.screw_preload_m) * held;
         if (auto moved = motion.linear(target, settings_.turn_velocity_scale); !moved)

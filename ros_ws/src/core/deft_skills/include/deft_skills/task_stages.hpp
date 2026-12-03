@@ -120,7 +120,8 @@ struct Stage
 [[nodiscard]] Eigen::Isometry3d partOnMate(const Stage & stage, double left);
 
 /**
- * @brief Where a screw puts its part next, from where it stands on its seat.
+ * @brief Where a screw puts its part next, from where it stands on its seat (its offset from the seat's
+ * axis kept).
  * @details The part turns `step_rad` down the thread (clockwise seen from above) and is pressed
  * `preload_m` below the height the thread gives it after the turn, but not below its seat by more
  * than that: the thread, not the arm, sets how far it goes down.
