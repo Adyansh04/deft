@@ -16,3 +16,6 @@ response_adapters:
   - default_planning_response_adapters/ValidateSolution
   - default_planning_response_adapters/DisplayMotionPath
 fix_start_state: true
+# ValidateSolution rejects a colliding path either way; computing the contacts to publish for RViz
+# segfaults move_group in MoveIt 2.15 (FCL collision callback on a null object), so none are.
+display_contacts_topic: ""
