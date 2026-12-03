@@ -32,8 +32,12 @@ _KNUCKLES = 'robotiq_85_(left|right)_knuckle_joint'
 _LINKAGE = 'robotiq_85_(left|right)_(inner_knuckle|finger_tip)_joint'
 
 #: The Gen3 under sim.yaml's position drives: N m/rad and N m s/rad, Kinova's torque and speed
-#: limits; the knuckles soft (their spring is the grip), the linkage stiff on its mimics.
+#: limits; the knuckles soft (their spring is the grip), the linkage stiff on its mimics. Its links
+#: weigh, as in the stack's simulator, so the joints measure their load.
 GEN3_POSITION_ROBOT = GEN3_ROBOT.replace(
+    spawn=GEN3_ROBOT.spawn.replace(
+        rigid_props=GEN3_ROBOT.spawn.rigid_props.replace(disable_gravity=False)
+    ),
     actuators={
         'gen3_shoulder': ImplicitActuatorCfg(
             joint_names_expr=['joint_[1-4]'],
@@ -63,7 +67,7 @@ GEN3_POSITION_ROBOT = GEN3_ROBOT.replace(
             joint_effort_limit=50.0,
             joint_velocity_limit=2.0,
         ),
-    }
+    },
 )
 
 _OPENING_KNUCKLE, _OPENING_WIDTH = gripper_opening_table()
@@ -126,6 +130,8 @@ class Gen3GearboxSliderCfg(Gen3GearboxShaftCfg):
     """The cover into the base's dovetail rail, from 10 cm beyond it, to its stop."""
 
     stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='slider', start_back_m=0.1)
+    # The cover slides some 80 mm along the rail against its friction, at about 4 mm/s.
+    episode_length_s = 40.0
 
 
 class Gen3AssemblyStageEnv(AssemblyStageEnv):
