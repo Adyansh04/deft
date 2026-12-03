@@ -16,6 +16,8 @@
 #include <deft_msgs/action/guarded_move.hpp>
 #include <deft_msgs/action/screw_move.hpp>
 #include <moveit/move_group_interface/move_group_interface.hpp>
+#include <moveit_msgs/action/execute_trajectory.hpp>
+#include <moveit_msgs/srv/get_motion_plan.hpp>
 #include <moveit_msgs/srv/get_position_ik.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
@@ -272,8 +274,8 @@ private:
     // The guarded motion controller's base frame in the planning frame, or nothing without a
     // state.
     [[nodiscard]] std::optional<Eigen::Isometry3d> planningFromBase();
-    // Sends a goal to one of the guarded motion controller's actions and waits for its result;
-    // a stop, or twice the expected time and a margin, cancels it.
+    // Sends a goal to an action that moves the arm and waits for its result; a stop, or twice
+    // the expected time and a margin on the robot's clock, cancels it.
     template <typename ActionT>
     using Finished = typename rclcpp_action::ClientGoalHandle<ActionT>::WrappedResult;
     template <typename ActionT>
@@ -287,6 +289,10 @@ private:
     MotionSettings settings_;
     moveit::planning_interface::MoveGroupInterface group_;
     rclcpp::Client<moveit_msgs::srv::GetPositionIK>::SharedPtr ik_client_;
+    // move_group's planning service and execution action: MoveGroupInterface's own calls wait
+    // without a limit, so a planner that never answers would hang a skill.
+    rclcpp::Client<moveit_msgs::srv::GetMotionPlan>::SharedPtr plan_client_;
+    rclcpp_action::Client<moveit_msgs::action::ExecuteTrajectory>::SharedPtr execute_client_;
     rclcpp_action::Client<control_msgs::action::ParallelGripperCommand>::SharedPtr gripper_client_;
     rclcpp::Client<controller_manager_msgs::srv::SwitchController>::SharedPtr switch_client_;
     rclcpp_action::Client<deft_msgs::action::GuardedMove>::SharedPtr guarded_client_;

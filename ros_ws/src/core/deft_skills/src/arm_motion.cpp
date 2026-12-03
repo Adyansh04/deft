@@ -4,19 +4,15 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <condition_variable>
 #include <cstddef>
 #include <expected>
 #include <format>
 #include <future>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <numbers>
 #include <optional>
-#include <stop_token>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -68,6 +64,9 @@ ArmMotion::ArmMotion(const rclcpp::Node::SharedPtr & node, MotionSettings settin
     // time and leave that query without a state.
     group_.startStateMonitor(0.0);
     ik_client_ = node_->create_client<moveit_msgs::srv::GetPositionIK>("/compute_ik");
+    plan_client_ = node_->create_client<moveit_msgs::srv::GetMotionPlan>("/plan_kinematic_path");
+    execute_client_ = rclcpp_action::create_client<moveit_msgs::action::ExecuteTrajectory>(
+        node_, "/execute_trajectory");
     gripper_client_ = rclcpp_action::create_client<control_msgs::action::ParallelGripperCommand>(
         node_, settings_.gripper_action);
     if (!settings_.guarded_controller.empty())
@@ -91,62 +90,69 @@ std::expected<void, std::string> ArmMotion::planAndRun(const char * what)
     {
         return std::unexpected(std::format("{}: {}", what, taken.error()));
     }
+    if (!plan_client_->wait_for_service(settings_.service_wait)
+        || !execute_client_->wait_for_action_server(settings_.service_wait))
+    {
+        return std::unexpected(std::format("{}: move_group does not plan or execute", what));
+    }
     group_.setStartStateToCurrentState();
-    moveit::planning_interface::MoveGroupInterface::Plan plan;
+    auto request = std::make_shared<moveit_msgs::srv::GetMotionPlan::Request>();
+    group_.constructMotionPlanRequest(request->motion_plan_request);
+    const auto plan_wait = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::duration<double>(settings_.planning_time_s))
+                           + settings_.service_wait;
+    moveit_msgs::msg::MotionPlanResponse plan;
     // A sampling IK solver (a 7-joint arm's) can land a straight line's waypoint on another
     // branch, which Pilz refuses as a joint jump; a fresh plan usually stays on one.
-    moveit::core::MoveItErrorCode planned = group_.plan(plan);
-    for (int retry = 1;
-         retry < settings_.attempts && planned != moveit::core::MoveItErrorCode::SUCCESS;
-         ++retry)
+    for (int attempt = 1; attempt <= settings_.attempts; ++attempt)
     {
-        RCLCPP_WARN(
-            node_->get_logger(),
-            "%s: planning failed (%s), planning again",
-            what,
-            moveit::core::errorCodeToString(planned).c_str());
-        planned = group_.plan(plan);
+        auto future = plan_client_->async_send_request(request);
+        if (future.wait_for(plan_wait) != std::future_status::ready)
+        {
+            plan_client_->remove_pending_request(future);
+            return std::unexpected(std::format("{}: move_group did not answer the plan", what));
+        }
+        plan = future.get()->motion_plan_response;
+        if (plan.error_code.val == moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
+        {
+            break;
+        }
+        if (attempt < settings_.attempts)
+        {
+            RCLCPP_WARN(
+                node_->get_logger(),
+                "%s: planning failed (%s), planning again",
+                what,
+                moveit::core::errorCodeToString(plan.error_code).c_str());
+        }
     }
-    if (planned != moveit::core::MoveItErrorCode::SUCCESS)
+    if (plan.error_code.val != moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
     {
         return std::unexpected(
             std::format(
-                "{}: planning failed ({})", what, moveit::core::errorCodeToString(planned)));
+                "{}: planning failed ({})",
+                what,
+                moveit::core::errorCodeToString(plan.error_code)));
     }
     const auto & points = plan.trajectory.joint_trajectory.points;
     const double planned_s =
         points.empty() ? 0.0 : rclcpp::Duration(points.back().time_from_start).seconds();
-    const double limit_s = (kMoveTimeScale * planned_s) + kMoveMarginS;
-    std::atomic<bool> timed_out{false};
-    moveit::core::MoveItErrorCode ran;
+    moveit_msgs::action::ExecuteTrajectory::Goal goal;
+    goal.trajectory = plan.trajectory;
+    const auto ran = runGoal(*execute_client_, goal, planned_s);
+    if (!ran)
     {
-        const std::jthread watchdog([this, limit_s, &timed_out](const std::stop_token & token) {
-            RobotDeadline deadline(node_->get_clock(), rclcpp::Duration::from_seconds(limit_s));
-            std::mutex mutex;
-            std::condition_variable_any done;
-            std::unique_lock lock(mutex);
-            while (!token.stop_requested())
-            {
-                if (deadline.passed())
-                {
-                    timed_out.store(true);
-                    group_.stop();
-                    return;
-                }
-                done.wait_for(lock, token, kGuardedPoll, [] { return false; });
-            }
-        });
-        ran = group_.execute(plan);
+        return std::unexpected(std::format("{}: {}", what, ran.error()));
     }
-    if (timed_out.load())
+    if (ran->code != rclcpp_action::ResultCode::SUCCEEDED || !ran->result
+        || ran->result->error_code.val != moveit_msgs::msg::MoveItErrorCodes::SUCCESS)
     {
         return std::unexpected(
-            std::format("{}: still moving after {:.0f} s, stopped", what, limit_s));
-    }
-    if (ran != moveit::core::MoveItErrorCode::SUCCESS)
-    {
-        return std::unexpected(
-            std::format("{}: execution failed ({})", what, moveit::core::errorCodeToString(ran)));
+            std::format(
+                "{}: execution failed ({})",
+                what,
+                ran->result ? moveit::core::errorCodeToString(ran->result->error_code)
+                            : std::string("no result")));
     }
     return {};
 }
@@ -579,20 +585,21 @@ std::expected<ArmMotion::Finished<ActionT>, std::string> ArmMotion::runGoal(
     auto accepted = client.async_send_goal(goal, options);
     if (accepted.wait_for(settings_.service_wait) != std::future_status::ready || !accepted.get())
     {
-        return std::unexpected("the controller refused the goal");
+        return std::unexpected("the goal was refused");
     }
     const auto handle = accepted.get();
     auto result = client.async_get_result(handle);
-    RobotDeadline deadline(
-        node_->get_clock(),
-        rclcpp::Duration::from_seconds((kMoveTimeScale * expected_s) + kMoveMarginS));
-    bool cancelled = false;
+    const double limit_s = (kMoveTimeScale * expected_s) + kMoveMarginS;
+    RobotDeadline deadline(node_->get_clock(), rclcpp::Duration::from_seconds(limit_s));
+    std::optional<std::string> cancelled;
     while (result.wait_for(kGuardedPoll) != std::future_status::ready)
     {
-        if (stopped_.load() || deadline.passed())
+        const bool stop = stopped_.load();
+        if (stop || deadline.passed())
         {
             (void)client.async_cancel_goal(handle);
-            cancelled = true;
+            cancelled = stop ? std::string("stopped")
+                             : std::format("still moving after {:.0f} s, stopped", limit_s);
             if (!readyBy(
                     result,
                     RobotDeadline(
@@ -609,7 +616,7 @@ std::expected<ArmMotion::Finished<ActionT>, std::string> ArmMotion::runGoal(
         stopped_.store(false);
         if (cancelled)
         {
-            return std::unexpected("stopped");
+            return std::unexpected(*cancelled);
         }
     }
     return wrapped;
