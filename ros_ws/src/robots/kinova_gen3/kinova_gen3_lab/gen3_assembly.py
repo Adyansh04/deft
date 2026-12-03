@@ -126,6 +126,13 @@ class Gen3GearboxGearBCfg(Gen3GearboxShaftCfg):
 
 
 @configclass
+class Gen3GearboxCapCfg(Gen3GearboxShaftCfg):
+    """The cap onto gear A's hub, then turned 45 degrees to lock on the shaft."""
+
+    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='cap')
+
+
+@configclass
 class Gen3GearboxSliderCfg(Gen3GearboxShaftCfg):
     """The cover into the base's dovetail rail, from 10 cm beyond it, to its stop."""
 
