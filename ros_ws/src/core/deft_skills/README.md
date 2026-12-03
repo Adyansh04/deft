@@ -20,6 +20,10 @@ the stack). `robot:=<prefix>` (required) picks the robot: its `<prefix>_descript
 `<prefix>_moveit_config` and `<prefix>_bringup` packages supply MoveIt's description and both
 robot files below, as `robot:=kinova_gen3` does for the Kinova Gen3.
 
+Waits for the arm, the gripper, the camera and settling parts count on the node's clock: the
+simulator's with `use_sim_time:=true`, which runs as slow as a twentieth of real time while parts
+touch. A clock that stands still for 10 s of wall time (a stopped simulator) ends every such wait.
+
 ## Interfaces
 
 | Name | Type | What it does |

@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "deft_skills/robot_clock.hpp"
 #include "deft_skills/srdf_states.hpp"
 
 #include <moveit/robot_state/conversions.hpp>
@@ -37,13 +38,14 @@ namespace
 // stack, so this only waits out move_group's own start.
 constexpr double kServerWaitS = 30.0;
 // A move still running at this many times its planned duration, plus the margin, is stopped: a
-// jammed arm (a part stuck on its mate) must fail its move rather than wait for ever.
+// jammed arm (a part stuck on its mate) must fail its move rather than wait for ever. Both count
+// on the robot's clock.
 constexpr double kMoveTimeScale = 2.0;
 constexpr double kMoveMarginS = 10.0;
-// How often a waiting guarded move looks for a stop, and how long a cancelled one may take to
-// come to rest.
+// How often a waiting move looks for a stop, wall time, and how long a cancelled guarded move may
+// take to come to rest, on the robot's clock.
 constexpr auto kGuardedPoll = std::chrono::milliseconds(50);
-constexpr auto kGuardedCancelWait = std::chrono::seconds(5);
+constexpr double kGuardedCancelWaitS = 5.0;
 // IK answers compared to find the configuration nearest the current joints.
 constexpr int kIkSamples = 6;
 
@@ -114,18 +116,24 @@ std::expected<void, std::string> ArmMotion::planAndRun(const char * what)
     const auto & points = plan.trajectory.joint_trajectory.points;
     const double planned_s =
         points.empty() ? 0.0 : rclcpp::Duration(points.back().time_from_start).seconds();
-    const std::chrono::duration<double> limit(kMoveTimeScale * planned_s + kMoveMarginS);
+    const double limit_s = (kMoveTimeScale * planned_s) + kMoveMarginS;
     std::atomic<bool> timed_out{false};
     moveit::core::MoveItErrorCode ran;
     {
-        const std::jthread watchdog([this, limit, &timed_out](const std::stop_token & token) {
+        const std::jthread watchdog([this, limit_s, &timed_out](const std::stop_token & token) {
+            RobotDeadline deadline(node_->get_clock(), rclcpp::Duration::from_seconds(limit_s));
             std::mutex mutex;
             std::condition_variable_any done;
             std::unique_lock lock(mutex);
-            if (!done.wait_for(lock, token, limit, [] { return false; }) && !token.stop_requested())
+            while (!token.stop_requested())
             {
-                timed_out.store(true);
-                group_.stop();
+                if (deadline.passed())
+                {
+                    timed_out.store(true);
+                    group_.stop();
+                    return;
+                }
+                done.wait_for(lock, token, kGuardedPoll, [] { return false; });
             }
         });
         ran = group_.execute(plan);
@@ -133,7 +141,7 @@ std::expected<void, std::string> ArmMotion::planAndRun(const char * what)
     if (timed_out.load())
     {
         return std::unexpected(
-            std::format("{}: still moving after {:.0f} s, stopped", what, limit.count()));
+            std::format("{}: still moving after {:.0f} s, stopped", what, limit_s));
     }
     if (ran != moveit::core::MoveItErrorCode::SUCCESS)
     {
@@ -283,7 +291,8 @@ std::expected<double, std::string> ArmMotion::gripper(double joint, double effor
     }
     const auto & handle = accepted.get();
     auto result = gripper_client_->async_get_result(handle);
-    if (result.wait_for(settings_.gripper_timeout) != std::future_status::ready)
+    if (!readyBy(
+            result, RobotDeadline(node_->get_clock(), rclcpp::Duration(settings_.gripper_timeout))))
     {
         (void)gripper_client_->async_cancel_goal(handle);
         return std::unexpected("the gripper did not stop in time");
@@ -574,18 +583,20 @@ std::expected<ArmMotion::Finished<ActionT>, std::string> ArmMotion::runGoal(
     }
     const auto handle = accepted.get();
     auto result = client.async_get_result(handle);
-    const auto deadline =
-        std::chrono::steady_clock::now()
-        + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-            std::chrono::duration<double>(kMoveTimeScale * expected_s + kMoveMarginS));
+    RobotDeadline deadline(
+        node_->get_clock(),
+        rclcpp::Duration::from_seconds((kMoveTimeScale * expected_s) + kMoveMarginS));
     bool cancelled = false;
     while (result.wait_for(kGuardedPoll) != std::future_status::ready)
     {
-        if (stopped_.load() || std::chrono::steady_clock::now() > deadline)
+        if (stopped_.load() || deadline.passed())
         {
             (void)client.async_cancel_goal(handle);
             cancelled = true;
-            if (result.wait_for(kGuardedCancelWait) != std::future_status::ready)
+            if (!readyBy(
+                    result,
+                    RobotDeadline(
+                        node_->get_clock(), rclcpp::Duration::from_seconds(kGuardedCancelWaitS))))
             {
                 return std::unexpected("the arm did not come to rest after a cancel");
             }

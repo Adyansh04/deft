@@ -340,6 +340,8 @@ private:
     std::vector<Stage> stages_;
     StageSettings settings_;
     rclcpp::Logger logger_;
+    // The robot's: settle times count on it, the simulator's in simulation.
+    rclcpp::Clock::SharedPtr clock_;
     rclcpp::Client<deft_msgs::srv::AttachPart>::SharedPtr attach_client_;
     rclcpp::Client<deft_msgs::srv::AllowContacts>::SharedPtr allow_client_;
 };

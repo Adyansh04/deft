@@ -18,6 +18,7 @@
 #include <Eigen/Geometry>
 
 #include "deft_skills/arm_motion.hpp"
+#include "deft_skills/robot_clock.hpp"
 #include "deft_skills/scene_client.hpp"
 #include "deft_skills/srdf_states.hpp"
 #include "deft_skills/task_stages.hpp"
@@ -185,6 +186,7 @@ StageRunner::StageRunner(
     , stages_(std::move(stages))
     , settings_(std::move(settings))
     , logger_(node.get_logger())
+    , clock_(node.get_clock())
     , attach_client_(node.create_client<deft_msgs::srv::AttachPart>(
           settings_.scene_node + "/attach", rclcpp::ServicesQoS(), group))
     , allow_client_(node.create_client<deft_msgs::srv::AllowContacts>(
@@ -298,7 +300,7 @@ std::expected<StageRunner::Grasp, std::string> StageRunner::inHand(
     {
         return std::unexpected(released.error());
     }
-    std::this_thread::sleep_for(settings_.scene_settle);
+    sleepFor(clock_, rclcpp::Duration(settings_.scene_settle));
     const auto poses = scene_->objectPoses({stage.part});
     if (auto held = attach(stage.part, true); !held)
     {
@@ -451,7 +453,7 @@ StageRunner::Status StageRunner::place(
 
 std::expected<double, std::string> StageRunner::check(const Stage & stage) const
 {
-    std::this_thread::sleep_for(settings_.settle);
+    sleepFor(clock_, rclcpp::Duration(settings_.settle));
     const auto ended = locate(*scene_, stage);
     if (!ended)
     {
@@ -987,7 +989,7 @@ StageRunner::Status StageRunner::pushGuided(
 std::expected<Eigen::Isometry3d, std::string> StageRunner::seen(
     const Stage & stage, const Eigen::Isometry3d & frame) const
 {
-    std::this_thread::sleep_for(settings_.scene_settle);
+    sleepFor(clock_, rclcpp::Duration(settings_.scene_settle));
     const auto poses = scene_->objectPoses({stage.part});
     if (!poses || !poses->contains(stage.part))
     {

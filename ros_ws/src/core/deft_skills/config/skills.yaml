@@ -15,6 +15,7 @@
       service_wait_s: 3.0
 
     gripper:
+      # Longest wait for the fingers to stop, seconds on the robot's clock (README, Run).
       timeout_s: 15.0
       # Fingers stopped closer than this between the pads hold nothing, metres.
       held_min_width_m: 0.004
