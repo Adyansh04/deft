@@ -413,7 +413,7 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
     {
         return std::unexpected("guarded move: no current robot state");
     }
-    const Eigen::Vector3d along = planning_from_base->transpose() * direction;
+    const Eigen::Vector3d along = planning_from_base->linear().transpose() * direction;
     if (auto taken = useController(Controller::kGuarded); !taken)
     {
         return std::unexpected("guarded move: " + taken.error());
@@ -454,11 +454,11 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
     return GuardedMove{
         .stopped = wrapped.result->outcome == Action::Result::STOPPED,
         .travelled_m = wrapped.result->travelled_m,
-        .force_n = *planning_from_base * Eigen::Vector3d(force.x, force.y, force.z)};
+        .force_n = planning_from_base->linear() * Eigen::Vector3d(force.x, force.y, force.z)};
 }
 
 std::expected<Screwed, std::string> ArmMotion::screw(
-    const Eigen::Vector3d & axis, double pitch_m, double max_turns)
+    const Eigen::Vector3d & axis, const Eigen::Vector3d & point, double pitch_m, double max_turns)
 {
     using Action = deft_msgs::action::ScrewMove;
     if (stopped_.exchange(false))
@@ -474,7 +474,8 @@ std::expected<Screwed, std::string> ArmMotion::screw(
     {
         return std::unexpected("screw: no current robot state");
     }
-    const Eigen::Vector3d along = planning_from_base->transpose() * axis;
+    const Eigen::Vector3d along = planning_from_base->linear().transpose() * axis;
+    const Eigen::Vector3d at = planning_from_base->inverse() * point;
     if (auto taken = useController(Controller::kGuarded); !taken)
     {
         return std::unexpected("screw: " + taken.error());
@@ -488,6 +489,9 @@ std::expected<Screwed, std::string> ArmMotion::screw(
     goal.axis.x = along.x();
     goal.axis.y = along.y();
     goal.axis.z = along.z();
+    goal.point.x = at.x();
+    goal.point.y = at.y();
+    goal.point.z = at.z();
     goal.pitch_m = pitch_m;
     goal.right_handed = true;
     goal.max_turns = max_turns;
@@ -497,7 +501,29 @@ std::expected<Screwed, std::string> ArmMotion::screw(
     constexpr double kTries = 4.0;
     const double expected_s =
         kTries * (max_turns + 1.0) * 2.0 * std::numbers::pi / kSlowestTurnRadS;
-    const auto finished = runGoal(*screw_client_, goal, expected_s);
+    // What the screw does, for the log: each change of phase and every 25th feedback.
+    rclcpp_action::Client<Action>::SendGoalOptions options;
+    options.feedback_callback =
+        [this, last_phase = -1, count = 0](
+            const rclcpp_action::ClientGoalHandle<Action>::SharedPtr & /*handle*/,
+            const std::shared_ptr<const Action::Feedback> & feedback) mutable {
+            if (feedback->phase == last_phase && ++count % 25 != 0)
+            {
+                return;
+            }
+            last_phase = feedback->phase;
+            RCLCPP_INFO(
+                node_->get_logger(),
+                "Screw: phase %u, %.2f turns, %.1f mm on, %.1f N along, %.2f N m about, %.2f mm "
+                "across",
+                static_cast<unsigned>(feedback->phase),
+                feedback->turned_rad / (2.0 * std::numbers::pi),
+                1000.0 * feedback->advanced_m,
+                feedback->axial_force_n,
+                feedback->torque_nm,
+                1000.0 * feedback->offset_m);
+        };
+    const auto finished = runGoal(*screw_client_, goal, expected_s, options);
     if (!finished)
     {
         return std::unexpected("screw: " + finished.error());
@@ -519,24 +545,25 @@ std::expected<Screwed, std::string> ArmMotion::screw(
         .why = result->message};
 }
 
-std::optional<Eigen::Matrix3d> ArmMotion::planningFromBase()
+std::optional<Eigen::Isometry3d> ArmMotion::planningFromBase()
 {
     const auto state = group_.getCurrentState(1.0);
     if (!state)
     {
         return std::nullopt;
     }
-    return (state->getFrameTransform(settings_.planning_frame).inverse()
-            * state->getFrameTransform(settings_.guarded_base_frame))
-        .linear();
+    return state->getFrameTransform(settings_.planning_frame).inverse()
+           * state->getFrameTransform(settings_.guarded_base_frame);
 }
 
 template <typename ActionT>
-std::expected<typename rclcpp_action::ClientGoalHandle<ActionT>::WrappedResult, std::string>
-ArmMotion::runGoal(
-    rclcpp_action::Client<ActionT> & client, const typename ActionT::Goal & goal, double expected_s)
+std::expected<ArmMotion::Finished<ActionT>, std::string> ArmMotion::runGoal(
+    rclcpp_action::Client<ActionT> & client,
+    const typename ActionT::Goal & goal,
+    double expected_s,
+    const typename rclcpp_action::Client<ActionT>::SendGoalOptions & options)
 {
-    auto accepted = client.async_send_goal(goal);
+    auto accepted = client.async_send_goal(goal, options);
     if (accepted.wait_for(settings_.service_wait) != std::future_status::ready || !accepted.get())
     {
         return std::unexpected("the controller refused the goal");

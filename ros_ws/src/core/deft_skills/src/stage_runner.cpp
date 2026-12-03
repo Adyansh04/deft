@@ -375,16 +375,21 @@ StageRunner::Status StageRunner::place(
                             motion, stage, start, *in_start, 0.0, aim->correction, aim->held, 0.0);
                     })
                     .and_then([&] {
-                        return motion.hasGuardedController()
-                                   ? screwCompliant(motion, stage, start, grasp.start_left, phase)
-                                   : screw(
-                                         motion,
-                                         stage,
-                                         mate,
-                                         grasp.in_part,
-                                         grasp.start_left,
-                                         phase,
-                                         cancelled);
+                        return motion.hasGuardedController() ? screwCompliant(
+                                                                   motion,
+                                                                   stage,
+                                                                   start,
+                                                                   grasp.in_part,
+                                                                   grasp.start_left,
+                                                                   phase)
+                                                             : screw(
+                                                                   motion,
+                                                                   stage,
+                                                                   mate,
+                                                                   grasp.in_part,
+                                                                   grasp.start_left,
+                                                                   phase,
+                                                                   cancelled);
                     });
             case StageMotion::kTwist:
                 phase("twisting");
@@ -542,14 +547,17 @@ StageRunner::Status StageRunner::screwCompliant(
     ArmMotion & motion,
     const Stage & stage,
     const Eigen::Isometry3d & start,
+    const Eigen::Isometry3d & held,
     double from,
     const Phase & phase) const
 {
     phase("screwing");
-    // The part advances against its approach, down the thread's axis; the thread's start may lie
-    // up to a turn above where the screw starts.
+    // The part advances against its approach, down the thread's axis, and turns about its own
+    // axis where it sits in the fingers; the thread's start may lie up to a turn above where the
+    // screw starts.
     const Eigen::Vector3d axis = -(start.linear() * stage.approach_axis);
-    const auto screwed = motion.screw(axis, stage.pitch_m, (from * stage.turns) + 1.0);
+    const Eigen::Vector3d point = (motion.tcpPose() * held.inverse()).translation();
+    const auto screwed = motion.screw(axis, point, stage.pitch_m, (from * stage.turns) + 1.0);
     if (!screwed)
     {
         return std::unexpected(screwed.error());

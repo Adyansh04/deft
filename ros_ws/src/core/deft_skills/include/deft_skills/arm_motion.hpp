@@ -175,8 +175,9 @@ public:
      * the part stops advancing; a jam is backed off and tried again. Forces, rates and tries are
      * the controller's. Like guarded(), the controller keeps the arm until the next MoveIt move.
      *
-     * @param[in] axis The way the part advances, in the planning frame, through the TCP; any
-     * length.
+     * @param[in] axis The way the part advances, in the planning frame; any length.
+     * @param[in] point A point of the part's own axis, in the planning frame, m: the part turns
+     * about it.
      * @param[in] pitch_m The thread's advance per turn, m.
      * @param[in] max_turns The most turns of a run-down.
      *
@@ -184,7 +185,10 @@ public:
      * refused switch or goal, a fault, a stop).
      */
     [[nodiscard]] std::expected<Screwed, std::string> screw(
-        const Eigen::Vector3d & axis, double pitch_m, double max_turns);
+        const Eigen::Vector3d & axis,
+        const Eigen::Vector3d & point,
+        double pitch_m,
+        double max_turns);
 
     /// @brief Whether the robot has a guarded motion controller, for guarded() and screw().
     [[nodiscard]] bool hasGuardedController() const noexcept
@@ -261,17 +265,19 @@ private:
     [[nodiscard]] std::expected<void, std::string> planAndRun(const char * what);
     // Hands the arm to a controller unless it already has it.
     [[nodiscard]] std::expected<void, std::string> useController(Controller wanted);
-    // The guarded motion controller's frame from the planning frame, or nothing without a state.
-    [[nodiscard]] std::optional<Eigen::Matrix3d> planningFromBase();
+    // The guarded motion controller's base frame in the planning frame, or nothing without a
+    // state.
+    [[nodiscard]] std::optional<Eigen::Isometry3d> planningFromBase();
     // Sends a goal to one of the guarded motion controller's actions and waits for its result;
     // a stop, or twice the expected time and a margin, cancels it.
     template <typename ActionT>
-    [[nodiscard]] std::
-        expected<typename rclcpp_action::ClientGoalHandle<ActionT>::WrappedResult, std::string>
-        runGoal(
-            rclcpp_action::Client<ActionT> & client,
-            const typename ActionT::Goal & goal,
-            double expected_s);
+    using Finished = typename rclcpp_action::ClientGoalHandle<ActionT>::WrappedResult;
+    template <typename ActionT>
+    [[nodiscard]] std::expected<Finished<ActionT>, std::string> runGoal(
+        rclcpp_action::Client<ActionT> & client,
+        const typename ActionT::Goal & goal,
+        double expected_s,
+        const typename rclcpp_action::Client<ActionT>::SendGoalOptions & options = {});
 
     rclcpp::Node::SharedPtr node_;
     MotionSettings settings_;

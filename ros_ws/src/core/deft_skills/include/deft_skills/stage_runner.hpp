@@ -250,11 +250,13 @@ private:
         double from,
         double to) const;
     // Screws the part from where it is through the guarded motion controller; `start` is where
-    // the part's screw starts, `from` its share of the turns to the seat.
+    // the part's screw starts, `held` the TCP on the part, `from` its share of the turns to the
+    // seat.
     [[nodiscard]] Status screwCompliant(
         ArmMotion & motion,
         const Stage & stage,
         const Eigen::Isometry3d & start,
+        const Eigen::Isometry3d & held,
         double from,
         const Phase & phase) const;
     [[nodiscard]] Status screw(
