@@ -315,7 +315,9 @@ struct Thread
             turn_rad += turning_rad;
         }
         last = tool.M;
-        const Eigen::Vector3d from_centre = position(tool) - centre;
+        const KDL::Vector at = tool * KDL::Vector(in_tool.x(), in_tool.y(), in_tool.z());
+        const Eigen::Vector3d part(at.x(), at.y(), at.z());
+        const Eigen::Vector3d from_centre = part - centre;
         const double depth_m = from_centre.dot(axis);
         const Eigen::Vector3d off_axis = from_centre - axis * depth_m;
 
@@ -361,7 +363,8 @@ struct Thread
         {
             out.head<3>() += centring_n_m * off_axis;
         }
-        out.tail<3>() = axis * torque_nm;
+        // The wrench at the tool's origin: the force acts at the part.
+        out.tail<3>() = (axis * torque_nm) + (part - position(tool)).cross(out.head<3>());
         return out;
     }
 
@@ -382,13 +385,16 @@ struct Thread
     bool landed{false};
     double seat_from_m{std::numeric_limits<double>::infinity()};
     std::optional<KDL::Rotation> last;
+    // Where the part's centre sits in the tool's frame, m.
+    Eigen::Vector3d in_tool{Eigen::Vector3d::Zero()};
 };
 
-// A right-handed M-size thread of 4 mm pitch along the tool's own axis, turned at 0.8 rad/s.
-ScrewGoal screwAlong(const Eigen::Vector3d & axis)
+// A right-handed thread of 4 mm pitch along `axis`, the part turning about `point`, at 0.8 rad/s.
+ScrewGoal screwAlong(const Eigen::Vector3d & axis, const Eigen::Vector3d & point)
 {
     ScrewGoal goal;
     goal.axis = axis;
+    goal.point = point;
     goal.pitch_m = 0.004;
     goal.max_turns = 4.0;
     goal.turn_rate_rad_s = 0.8;
@@ -656,11 +662,14 @@ TEST(GuardedMotion, ScrewFindsTheStartRunsDownAndSeats)
     rig.wrapped_joint = 6;
     const KDL::Frame before = rig.tool();
     const Eigen::Vector3d axis = toolAxis(before);
-    // The post's axis misses the tool's by a millimetre.
-    const Eigen::Vector3d miss = axis.unitOrthogonal() * 0.001;
+    // The part sits 1.5 mm off the tool's axis in the fingers, and the post's axis misses the
+    // part's by a millimetre.
     auto thread = std::make_shared<Thread>();
+    thread->in_tool = Eigen::Vector3d(0.0015, 0.0, 0.0);
+    const KDL::Vector at = before * KDL::Vector(0.0015, 0.0, 0.0);
+    const Eigen::Vector3d part(at.x(), at.y(), at.z());
     thread->axis = axis;
-    thread->centre = position(before) + miss;
+    thread->centre = part + (axis.unitOrthogonal() * 0.001);
     rig.wrenching = [thread](const KDL::Frame & tool) {
         return (*thread)(tool);
     };
@@ -668,7 +677,7 @@ TEST(GuardedMotion, ScrewFindsTheStartRunsDownAndSeats)
     rig.count = true;
     allocations = 0;
     counting = true;
-    const bool refused = rig.motion.startScrew(screwAlong(axis)).has_value();
+    const bool refused = rig.motion.startScrew(screwAlong(axis, part)).has_value();
     counting = false;
     ASSERT_FALSE(refused);
     bool dropped_back = false;
@@ -688,7 +697,9 @@ TEST(GuardedMotion, ScrewFindsTheStartRunsDownAndSeats)
     EXPECT_GT(result->turned_rad, 2.0 * 2.0 * std::numbers::pi);
     EXPECT_GT(result->wrench.tail<3>().dot(axis), 0.3);  // N m: it stopped on the torque
 
-    const Eigen::Vector3d off_axis = position(rig.tool()) - thread->centre;
+    const KDL::Vector part_now = rig.tool() * KDL::Vector(0.0015, 0.0, 0.0);
+    const Eigen::Vector3d off_axis =
+        Eigen::Vector3d(part_now.x(), part_now.y(), part_now.z()) - thread->centre;
     EXPECT_LT((off_axis - axis * off_axis.dot(axis)).norm(), 3e-4);  // m: the thread centred it
     // The tool kept its tilt, turned about the axis; the spare joint stayed where it was.
     const KDL::Vector z = rig.tool().M.UnitZ();
@@ -711,7 +722,7 @@ TEST(GuardedMotion, ScrewBacksOffAJamAndEndsStuck)
         most_torque_nm = std::max(most_torque_nm, out.tail<3>().dot(axis));
         return out;
     };
-    ASSERT_FALSE(rig.motion.startScrew(screwAlong(axis)).has_value());
+    ASSERT_FALSE(rig.motion.startScrew(screwAlong(axis, position(rig.tool()))).has_value());
     const auto result = rig.run(100000);
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->outcome, GuardedOutcome::kStuck) << result->message;
@@ -730,7 +741,7 @@ TEST(GuardedMotion, ScrewOnAFaceWithoutAThreadEndsStuck)
     rig.wrenching = [thread](const KDL::Frame & tool) {
         return (*thread)(tool);
     };
-    ScrewGoal goal = screwAlong(axis);
+    ScrewGoal goal = screwAlong(axis, position(before));
     goal.backspin_rad = 1.0;
     ASSERT_FALSE(rig.motion.startScrew(goal).has_value());
     const auto result = rig.run(100000);
@@ -743,7 +754,7 @@ TEST(GuardedMotion, ScrewWithNothingToTouchEndsStuckAfterItsApproach)
 {
     Rig rig(arm(false, 3.0, true), kStart6);
     const Eigen::Vector3d axis = toolAxis(rig.tool());
-    ASSERT_FALSE(rig.motion.startScrew(screwAlong(axis)).has_value());
+    ASSERT_FALSE(rig.motion.startScrew(screwAlong(axis, position(rig.tool()))).has_value());
     const auto result = rig.run();
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->outcome, GuardedOutcome::kStuck);
@@ -762,7 +773,7 @@ TEST(GuardedMotion, CancelTurnsAScrewToRest)
     rig.wrenching = [thread](const KDL::Frame & tool) {
         return (*thread)(tool);
     };
-    ASSERT_FALSE(rig.motion.startScrew(screwAlong(axis)).has_value());
+    ASSERT_FALSE(rig.motion.startScrew(screwAlong(axis, position(rig.tool()))).has_value());
     for (int i = 0; i < 2500; ++i)
     {
         rig.step();
@@ -779,23 +790,27 @@ TEST(GuardedMotion, CancelTurnsAScrewToRest)
 TEST(GuardedMotion, ScrewRefusesBadGoals)
 {
     Rig rig(arm(false, 3.0, true), kStart6);
-    ScrewGoal goal = screwAlong(kDown);
+    const Eigen::Vector3d at = position(rig.tool());
+    ScrewGoal goal = screwAlong(kDown, at);
     goal.axis = Eigen::Vector3d::Zero();
     EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
-    goal = screwAlong(kDown);
+    goal = screwAlong(kDown, at);
     goal.pitch_m = 0.0;
     EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
-    goal = screwAlong(kDown);
+    goal = screwAlong(kDown, at);
     goal.max_turns = -1.0;
     EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
-    goal = screwAlong(kDown);
+    goal = screwAlong(kDown, at);
     goal.axial_force_n = -1.0;
     EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
-    goal = screwAlong(kDown);
+    goal = screwAlong(kDown, at);
     goal.turn_rate_rad_s = std::nan("");
     EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
-    ASSERT_FALSE(rig.motion.startScrew(screwAlong(kDown)).has_value());
-    EXPECT_TRUE(rig.motion.startScrew(screwAlong(kDown)).has_value());       // busy
+    goal = screwAlong(kDown, at);
+    goal.point.x() = std::numeric_limits<double>::infinity();
+    EXPECT_TRUE(rig.motion.startScrew(goal).has_value());
+    ASSERT_FALSE(rig.motion.startScrew(screwAlong(kDown, at)).has_value());
+    EXPECT_TRUE(rig.motion.startScrew(screwAlong(kDown, at)).has_value());   // busy
     EXPECT_TRUE(rig.motion.start(kDown, 0.01, 0.0, {}, false).has_value());  // busy
 }
 

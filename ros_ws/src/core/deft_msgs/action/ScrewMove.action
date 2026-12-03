@@ -1,7 +1,6 @@
 # Screw the held part along a thread with the arm compliant: the guarded motion controller
-# (deft_controllers) turns the tool about the thread's axis, which must pass through the tool's
-# origin, while it holds a light force along the axis and lets the part move across it, so the
-# thread's flanks centre it. It first finds the thread's start by turning the unscrew way until
+# (deft_controllers) turns the tool about the part's own axis while it holds a light force along
+# the axis and lets the part move across it, so the thread's flanks centre it. It first finds the thread's start by turning the unscrew way until
 # the part drops into it, runs down, and stops when the torque about the axis rises or the part
 # stops advancing: seated. A part that stops within half a turn is backed off a quarter turn and
 # tried again.
@@ -9,6 +8,10 @@
 # The thread's axis in the controller's base frame, pointing the way the part advances; any length
 # but zero.
 geometry_msgs/Vector3 axis
+
+# A point of the part's axis where the screw starts, in the controller's base frame, m: the tool
+# turns about the line through it.
+geometry_msgs/Point point
 
 # The thread's pitch, m: the part's advance per turn.
 float64 pitch_m
@@ -60,5 +63,8 @@ string message
 uint8 phase
 float64 turned_rad
 float64 advanced_m
-# The force along the axis against the part, N.
+# The force along the axis against the part, N, the torque about the part's axis the screw way,
+# N m, and how far the tool has given way across the axis, m.
 float64 axial_force_n
+float64 torque_nm
+float64 offset_m

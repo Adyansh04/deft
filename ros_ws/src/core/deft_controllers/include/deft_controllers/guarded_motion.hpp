@@ -136,12 +136,15 @@ struct GuardedResult
 
 /**
  * @brief A screw: the held part turned along a thread with the arm compliant.
- * @details The tool's origin must lie on the thread's axis: the tool turns about it.
+ * @details The tool turns about the line through `point` along `axis`: the part's own axis, so a
+ * part held off the tool's origin turns in place.
  */
 struct ScrewGoal
 {
     /// The thread's axis in the base frame, the way the part advances; any length above 1e-9.
     Eigen::Vector3d axis{-Eigen::Vector3d::UnitZ()};
+    /// A point of the part's axis where the screw starts, in the base frame, m.
+    Eigen::Vector3d point{Eigen::Vector3d::Zero()};
     /// The part's advance per turn, m.
     double pitch_m{0.0};
     /// Right-handed: the part advances turning about the axis by the right-hand rule.
@@ -167,16 +170,24 @@ enum class ScrewPhase : std::uint8_t
     kBackspin,
     /// Turning the screw way, following the thread.
     kRunDown,
-    /// Turning back a quarter turn off a jam before it tries again.
+    /// Turning a quarter turn against the turn that jammed, without pressing, before it tries
+    /// again.
     kBackOff,
 };
 
-/** @brief Where a screw is: its phase, net turn the screw way, rad, and advance, m. */
+/**
+ * @brief Where a screw is: its phase, net turn the screw way, rad, and advance, m; the force the
+ * arm presses along the axis, N, and its torque about the axis the screw way, N m (filtered
+ * estimates); how far the tool has given way across the axis, m.
+ */
 struct ScrewProgress
 {
     ScrewPhase phase{ScrewPhase::kContact};
     double turned_rad{0.0};
     double advanced_m{0.0};
+    double force_n{0.0};
+    double torque_nm{0.0};
+    double offset_m{0.0};
 };
 
 /**
@@ -384,14 +395,22 @@ private:
         int contact_cycles{0};
         int resist_cycles{0};
         int tries{0};
+        // The way a back-off turns: against the turn that jammed.
+        double backoff_sign{-1.0};
+        // The tool's origin from the goal's point where the screw started, m.
+        Eigen::Vector3d lever_m{Eigen::Vector3d::Zero()};
         // The joint that turns the tool about the axis (a wrist roll), or -1, and its turn per
         // turn of the tool, so the posture turns with the tool.
         int roll_joint{-1};
         double roll_ratio{0.0};
         double roll_start_rad{0.0};
     };
+    // The torque the arm exerts about the part's axis the screw way, N m.
+    [[nodiscard]] double screwTorque() const noexcept;
     bool screwing_{false};
     Screw screw_{};
+    // Where the screw puts the tool's origin, base frame, m.
+    Eigen::Vector3d tool_m_{Eigen::Vector3d::Zero()};
     GuardedResult pending_{};
     std::optional<GuardedResult> result_;
 };

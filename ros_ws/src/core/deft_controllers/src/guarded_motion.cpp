@@ -2,7 +2,9 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
+#include <Eigen/Geometry>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -56,6 +58,16 @@ constexpr double kSeatShare = 0.5;
 constexpr double kBackOffRad = std::numbers::pi / 2.0;
 // A joint whose axis is this parallel to the screw's turns the tool about it: a wrist roll.
 constexpr double kParallel = 0.99;
+// Static, so a fault names its joint without allocating.
+constexpr std::array<const char *, deft_estimation::WrenchEstimator::kMaxJoints> kNotFollowing{
+    "Joint 1 does not follow its commands",
+    "Joint 2 does not follow its commands",
+    "Joint 3 does not follow its commands",
+    "Joint 4 does not follow its commands",
+    "Joint 5 does not follow its commands",
+    "Joint 6 does not follow its commands",
+    "Joint 7 does not follow its commands",
+    "Joint 8 does not follow its commands"};
 
 void requirePositive(double value, const char * what)
 {
@@ -300,6 +312,10 @@ std::optional<const char *> GuardedMotion::startScrew(const ScrewGoal & goal) no
     {
         return "The screw's most turns must be positive";
     }
+    if (!goal.point.allFinite())
+    {
+        return "The screw's point is not finite";
+    }
     for (const double value :
          {goal.axial_force_n,
           goal.turn_rate_rad_s,
@@ -339,6 +355,8 @@ std::optional<const char *> GuardedMotion::startScrew(const ScrewGoal & goal) no
     }
     fk_->JntToCart(command_kdl_, line_start_);
     jacobian_->JntToJac(command_kdl_, jac_);
+    tool_m_ = Eigen::Vector3d(line_start_.p.x(), line_start_.p.y(), line_start_.p.z());
+    screw_.lever_m = tool_m_ - goal.point;
     // A revolute joint's column turns the tool about the joint's axis; a prismatic one's has none.
     for (std::size_t i = joints(); i-- > 0;)
     {
@@ -403,7 +421,23 @@ double GuardedMotion::forceAgainstMotion() const noexcept
 
 ScrewProgress GuardedMotion::screwProgress() const noexcept
 {
-    return {.phase = screw_.phase, .turned_rad = screw_.turn_rad, .advanced_m = screw_.advance_m};
+    return {
+        .phase = screw_.phase,
+        .turned_rad = screw_.turn_rad,
+        .advanced_m = screw_.advance_m,
+        .force_n = filtered_.head<3>().dot(direction_),
+        .torque_nm = screwTorque(),
+        .offset_m = screw_.give_m.norm()};
+}
+
+double GuardedMotion::screwTorque() const noexcept
+{
+    // About the part's axis, which has moved with the advance and the give: the wrench is the
+    // tool origin's.
+    const Eigen::Vector3d centre =
+        screw_.goal.point + (direction_ * screw_.advance_m) + screw_.give_m;
+    const Eigen::Vector3d lever = tool_m_ - centre;
+    return screw_.sign * (filtered_.tail<3>() + lever.cross(filtered_.head<3>())).dot(direction_);
 }
 
 std::span<const double> GuardedMotion::step(
@@ -450,7 +484,7 @@ std::span<const double> GuardedMotion::step(
         }
         if (std::abs(error_rad) > limits_.max_tracking_error_rad)
         {
-            fault("The arm does not follow its commands");
+            fault(kNotFollowing[i]);
             return command_rad_;
         }
     }
@@ -645,7 +679,7 @@ void GuardedMotion::stepScrew() noexcept
     // the way that advances it.
     const double pressing_n = filtered_.head<3>().dot(direction_);
     const Eigen::Vector3d across_n = filtered_.head<3>() - direction_ * pressing_n;
-    const double torque_nm = screw.sign * filtered_.tail<3>().dot(direction_);
+    const double torque_nm = screwTorque();
 
     if (phase_ == Phase::kMoving)
     {
@@ -665,7 +699,15 @@ void GuardedMotion::stepScrew() noexcept
                 break;
             case ScrewPhase::kBackspin:
                 screw.phase_advance_m = std::min(screw.phase_advance_m, screw.advance_m);
-                if (screw.advance_m - screw.phase_advance_m >= kDropShare * goal.pitch_m
+                // Turning back, a part riding the thread turns freely: held back, it is caught.
+                screw.resist_cycles = -torque_nm >= goal.torque_nm ? screw.resist_cycles + 1 : 0;
+                if (screw.resist_cycles >= limits_.debounce_cycles)
+                {
+                    screw.backoff_sign = 1.0;
+                    enterScrewPhase(ScrewPhase::kBackOff);
+                }
+                else if (
+                    screw.advance_m - screw.phase_advance_m >= kDropShare * goal.pitch_m
                     || screw.phase_turn_rad - screw.turn_rad >= goal.backspin_rad)
                 {
                     enterScrewPhase(ScrewPhase::kRunDown);
@@ -695,6 +737,7 @@ void GuardedMotion::stepScrew() noexcept
                     }
                     else
                     {
+                        screw.backoff_sign = -1.0;
                         enterScrewPhase(ScrewPhase::kBackOff);
                     }
                 }
@@ -706,7 +749,7 @@ void GuardedMotion::stepScrew() noexcept
                 break;
             }
             case ScrewPhase::kBackOff:
-                if (screw.phase_turn_rad - screw.turn_rad >= kBackOffRad)
+                if (screw.backoff_sign * (screw.turn_rad - screw.phase_turn_rad) >= kBackOffRad)
                 {
                     if (++screw.tries > limits_.screw_tries)
                     {
@@ -739,8 +782,8 @@ void GuardedMotion::stepScrew() noexcept
                 along_thread = true;
                 break;
             case ScrewPhase::kBackOff:
-                // Light: the part follows the thread back up or comes free of a jam.
-                rate_rad_s = -goal.turn_rate_rad_s;
+                // Light: the part follows the thread or comes free of a jam.
+                rate_rad_s = screw.backoff_sign * goal.turn_rate_rad_s;
                 along_thread = true;
                 force_n = 0.0;
                 break;
@@ -789,14 +832,20 @@ void GuardedMotion::stepScrew() noexcept
             screw.roll_start_rad + (screw.roll_ratio * screw.sign * screw.turn_rad);
         posture_rate_rad_s_[roll] = screw.roll_ratio * screw.sign * screw.rate_rad_s;
     }
-    const KDL::Vector axis(direction_.x(), direction_.y(), direction_.z());
-    const Eigen::Vector3d moved_m = direction_ * screw.advance_m + screw.give_m;
+    // The part turns about its own axis, carried along it and across it: the tool follows.
+    const double angle_rad = screw.sign * screw.turn_rad;
+    const Eigen::Vector3d centre = goal.point + (direction_ * screw.advance_m) + screw.give_m;
+    const Eigen::Vector3d spin = Eigen::AngleAxisd(angle_rad, direction_) * screw.lever_m;
+    tool_m_ = centre + spin;
     KDL::Frame target;
-    target.p = line_start_.p + KDL::Vector(moved_m.x(), moved_m.y(), moved_m.z());
-    target.M = KDL::Rotation::Rot2(axis, screw.sign * screw.turn_rad) * line_start_.M;
+    target.p = KDL::Vector(tool_m_.x(), tool_m_.y(), tool_m_.z());
+    target.M =
+        KDL::Rotation::Rot2(KDL::Vector(direction_.x(), direction_.y(), direction_.z()), angle_rad)
+        * line_start_.M;
+    const Eigen::Vector3d omega = direction_ * (screw.sign * screw.rate_rad_s);
     Eigen::Matrix<double, 6, 1> feedforward;
-    feedforward.head<3>() = direction_ * advance_m_s + give_m_s;
-    feedforward.tail<3>() = direction_ * (screw.sign * screw.rate_rad_s);
+    feedforward.head<3>() = (direction_ * advance_m_s) + give_m_s + omega.cross(spin);
+    feedforward.tail<3>() = omega;
     if (!trackPose(target, feedforward))
     {
         return;

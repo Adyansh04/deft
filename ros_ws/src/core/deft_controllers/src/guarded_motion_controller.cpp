@@ -382,12 +382,13 @@ controller_interface::return_type GuardedMotionController::update(
         else if (++cycles_ % feedback_every_ == 0)
         {
             const ScrewProgress progress = motion_->screwProgress();
-            const double force = motion_->forceAgainstMotion();
-            running_screw_->trySetFeedback([progress, force](ScrewAction::Feedback & feedback) {
+            running_screw_->trySetFeedback([progress](ScrewAction::Feedback & feedback) {
                 feedback.phase = static_cast<std::uint8_t>(progress.phase);
                 feedback.turned_rad = progress.turned_rad;
                 feedback.advanced_m = progress.advanced_m;
-                feedback.axial_force_n = force;
+                feedback.axial_force_n = progress.force_n;
+                feedback.torque_nm = progress.torque_nm;
+                feedback.offset_m = progress.offset_m;
             });
         }
     }
@@ -546,6 +547,7 @@ void GuardedMotionController::startScrew(const RealtimeScrewHandlePtr & goal) no
     const auto & request = *request_msg;
     const ScrewGoal screw{
         .axis = Eigen::Vector3d(request.axis.x, request.axis.y, request.axis.z),
+        .point = Eigen::Vector3d(request.point.x, request.point.y, request.point.z),
         .pitch_m = request.pitch_m,
         .right_handed = request.right_handed,
         .max_turns = request.max_turns,

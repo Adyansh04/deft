@@ -62,13 +62,15 @@ the motion.
 
 ### Screws
 
-`~/screw` (`deft_msgs/action/ScrewMove`) turns the held part along a thread about an axis through
-`tip_link`, with the arm compliant, the way industrial nutrunners find and follow a thread:
+`~/screw` (`deft_msgs/action/ScrewMove`) turns the held part along a thread about the part's own
+axis (the goal's `point` and `axis`, so a part held off the tool's axis turns in place), with the
+arm compliant, the way industrial nutrunners find and follow a thread:
 
 1. Contact: after the tare, the tool goes along the axis until it presses with 70 % of the axial
    force (up to `screw_approach_m`, else STUCK).
 2. Start search: it turns the unscrew way under the force until the part drops by a quarter
    pitch (its thread falling into the mate's start), or for the goal's `backspin_rad` (a turn).
+   Held back by `screw_torque_nm` while turning back, the part is caught: it backs off.
 3. Run-down: it turns the screw way. Along the axis the tool gives way until it presses with the
    force (admittance `screw_admittance_m_s_per_n`, carried along the thread's advance); across
    the axis it gives way to the flanks' force on a soft spring (`screw_lateral_stiffness_n_m`, at
@@ -76,17 +78,18 @@ the motion.
 4. It stops when the torque about the axis reaches `screw_torque_nm`, or when the part advances
    less than half the thread's advance over an eighth of a turn. After half a turn or more that
    has followed the thread, that is SEATED; earlier it is a jam: it backs off a quarter turn
-   without pressing and starts again from contact, up to `screw_tries` times, then STUCK, as
-   after `max_turns` of run-down.
+   against the turn that jammed, without pressing, and starts again from contact, up to
+   `screw_tries` times, then STUCK, as after `max_turns` of run-down.
 
 Every turn ramps under `screw_turn_acceleration_rad_s2`. A 7-joint arm's posture turns with the
 wrist joint whose axis is the screw's, so the spare joint stays put over many turns. A screw
 that seats succeeds; a stuck one aborts with outcome STUCK; feedback gives the phase, the net turn
-and advance and the axial force.
+and advance, the axial force, the torque about the axis and the give across it. A joint that lags
+its command faults the screw like a guarded move, and the message names the joint.
 
 ```bash
 ros2 action send_goal /guarded_motion_controller/screw deft_msgs/action/ScrewMove \
-  "{axis: {z: -1.0}, pitch_m: 0.004, right_handed: true, max_turns: 4.0}"
+  "{axis: {z: -1.0}, point: {x: 0.5, y: 0.15, z: 0.06}, pitch_m: 0.004, right_handed: true, max_turns: 4.0}"
 ```
 
 ### Parameters
@@ -199,7 +202,7 @@ at start.
   (bad reading, an arm that does not follow, joint limits), refused goals, and that the control
   loop's calls allocate nothing. Against a simulated thread (a helix with a start, a shoulder and
   centring flanks) it checks that a screw finds the start, runs down, seats and centres a part
-  that missed the axis, that a 7-joint arm keeps its spare joint over the turns, that a jam is
+  held off the tool's axis whose thread missed the post's, that a 7-joint arm keeps its spare joint over the turns, that a jam is
   backed off and ends stuck, as do a face without a thread and nothing to touch, and cancel.
 - `test_load_guarded_motion_controller` loads the controller through the controller manager.
 - `test_joint_ramp` checks the policy's motion law step by step against the training action, its
