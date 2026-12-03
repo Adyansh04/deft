@@ -75,3 +75,20 @@ guarded_motion_controller:
     nullspace_gain: 1.0
     damping: 0.01
     feedback_rate_hz: 50.0
+    # Screws (~/screw) when a goal gives none: the force along the thread's axis (N), the turn
+    # (rad/s; at most screw_max_turn_rate_rad_s, below max_joint_velocity_rad_s so the wrist keeps
+    # up) and its acceleration (rad/s^2), the stiffness across the axis (N/m: soft, so the thread
+    # centres the part) and the torque about the axis that ends a run-down (N m).
+    screw_force_n: 3.0
+    screw_turn_rate_rad_s: 0.4
+    screw_max_turn_rate_rad_s: 0.4
+    screw_turn_acceleration_rad_s2: 10.0
+    screw_lateral_stiffness_n_m: 500.0
+    screw_torque_nm: 0.3
+    # How fast the tool gives way to a force ((m/s)/N) and at most (m/s), how far it lets the part
+    # off the axis (m), how far it looks for the thread (m), and its tries after a jam.
+    screw_admittance_m_s_per_n: 0.001
+    screw_max_speed_m_s: 0.005
+    screw_max_offset_m: 0.002
+    screw_approach_m: 0.01
+    screw_tries: 3
