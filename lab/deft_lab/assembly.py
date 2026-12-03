@@ -85,7 +85,7 @@ class RandomizationCfg:
     #: The arm drives' stiffness and damping as a multiple of the simulator's (unfitted to the arm).
     arm_gain_scale: tuple[float, float] = (0.8, 1.2)
     #: The dome light's intensity, and how far each colour channel strays below white.
-    light_intensity: tuple[float, float] = (600.0, 3000.0)
+    light_intensity: tuple[float, float] = (500.0, 2000.0)
     light_color_variation: float = 0.15
     #: The parts' colours, each channel drawn in this range (prints come in any colour).
     part_color: tuple[float, float] = (0.05, 0.95)
@@ -403,19 +403,67 @@ class AssemblyStageEnv(DirectRLEnv):
         columns = [base + i for i in self.arm_ids]
         return jacobian[:, body, :, :][:, :, columns]
 
+    def command_offset(self, command: torch.Tensor) -> torch.Tensor:
+        """Return how far commanded arm joints put the TCP from where it is, (n, 6).
+
+        To first order: metres along x, y, z then a rotation vector in radians, world axes. Under
+        load (the arm's weight, a push on a part) the drives hold the arm off its command by this.
+        """
+        measured = self.robot.data.joint_pos.torch[:, self.arm_ids]
+        lag = math_utils.wrap_to_pi(command - measured)
+        return (self.tcp_jacobian() @ lag.unsqueeze(-1)).squeeze(-1)
+
+    def command_tcp_pose(self, command: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return the TCP pose commanded arm joints give, to first order.
+
+        Position in the env frame, m, and (x, y, z, w) orientation.
+        """
+        tcp_pos, tcp_quat = self.tcp_pose()
+        offset = self.command_offset(command)
+        turn = offset[:, 3:]
+        angle = turn.norm(dim=-1)
+        axis = turn / angle.clamp(min=1e-9).unsqueeze(-1)
+        quat = math_utils.quat_mul(math_utils.quat_from_angle_axis(angle, axis), tcp_quat)
+        return tcp_pos + offset[:, :3], quat
+
     def arm_step_toward(
-        self, pos: torch.Tensor, quat: torch.Tensor, max_step_m: float, max_turn_rad: float
-    ) -> torch.Tensor:
+        self,
+        pos: torch.Tensor,
+        quat: torch.Tensor,
+        max_step_m: float,
+        max_turn_rad: float,
+        command: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return arm joint targets that move the TCP toward a pose by at most the given steps.
 
-        One damped least squares step from the measured joints (as the stack's controller does),
-        so a target the arm cannot reach (pressing on a part) leads the arm by at most the step.
+        One damped least squares step from the command, as the stack's guarded controller steps:
+        what the drives give under load (the arm's weight, a push on a part) stays between the
+        command and the arm instead of adding up in the command.
+
+        Args:
+            pos: The TCP's target position, env frame, m.
+            quat: The TCP's target (x, y, z, w) orientation.
+            max_step_m: Largest move of the commanded TCP in one step, m.
+            max_turn_rad: Largest turn of the commanded TCP in one step, rad.
+            command: The arm's commanded joints, rad; the measured ones when ``None``.
+
+        Returns:
+            The new commanded joints, rad, and how far the commanded TCP was from the target, m.
         """
+        measured = self.robot.data.joint_pos.torch[:, self.arm_ids]
+        if command is None:
+            command = measured
+        # A continuous joint's command is kept on the turn the joint reads.
+        command = measured + math_utils.wrap_to_pi(command - measured)
         tcp_pos, tcp_quat = self.tcp_pose()
         pos_error, rot_error = math_utils.compute_pose_error(
             tcp_pos, tcp_quat, pos, quat, rot_error_type='axis_angle'
         )
-        pos_norm = pos_error.norm(dim=-1, keepdim=True).clamp(min=1e-9)
+        offset = self.command_offset(command)
+        pos_error = pos_error - offset[:, :3]
+        rot_error = rot_error - offset[:, 3:]
+        off_m = pos_error.norm(dim=-1)
+        pos_norm = off_m.unsqueeze(-1).clamp(min=1e-9)
         rot_norm = rot_error.norm(dim=-1, keepdim=True).clamp(min=1e-9)
         pos_error = pos_error * (max_step_m / pos_norm).clamp(max=1.0)
         rot_error = rot_error * (max_turn_rad / rot_norm).clamp(max=1.0)
@@ -423,14 +471,15 @@ class AssemblyStageEnv(DirectRLEnv):
         J = self.tcp_jacobian()
         damping = 0.05**2 * torch.eye(6, device=self.device).unsqueeze(0)
         step = J.transpose(1, 2) @ torch.linalg.solve(J @ J.transpose(1, 2) + damping, error)
-        return self.robot.data.joint_pos.torch[:, self.arm_ids] + step.squeeze(-1)
+        return command + step.squeeze(-1), off_m
 
     # The environment's steps ----------------------------------------------------------------
 
     def _pre_physics_step(self, actions: torch.Tensor) -> None:
         self.actions = torch.nan_to_num(actions.clone().to(self.device))
-        self.joint_targets[:, self.arm_ids] = self.actions[:, :7]
-        self.joint_targets[:, self.gripper_ids] = self.actions[:, 7:8] * self.gripper_mimic
+        arm = len(self.arm_ids)
+        self.joint_targets[:, self.arm_ids] = self.actions[:, :arm]
+        self.joint_targets[:, self.gripper_ids] = self.actions[:, arm, None] * self.gripper_mimic
 
     def _apply_action(self) -> None:
         self.robot.set_joint_position_target_index(target=self.joint_targets)
@@ -512,7 +561,7 @@ class AssemblyStageEnv(DirectRLEnv):
         joints[:, self.gripper_ids] = self.open_knuckle * self.gripper_mimic
         self._write_joints(joints)
         for _ in range(60):
-            joints[:, self.arm_ids] = self.arm_step_toward(tcp_pos, tcp_quat, 0.05, 0.3)
+            joints[:, self.arm_ids], _ = self.arm_step_toward(tcp_pos, tcp_quat, 0.05, 0.3)
             self._write_joints(joints)
         # The part in the hand where the grasp puts it, off it by the in-hand noise.
         part_in_tcp_quat = math_utils.quat_inv(self.grasp_quat)
@@ -534,10 +583,14 @@ class AssemblyStageEnv(DirectRLEnv):
             self.robot.set_joint_position_target_index(target=self.joint_targets)
             self.step_physics()
         self.sim.physics_manager.set_gravity(tuple(cfg.sim.gravity))
+        # The arm sags on its drives and the part settles in the fingers (0.1 s) before the
+        # episode measures them.
+        for _ in range(24):
+            self.step_physics()
         if cfg.camera is not None:
             self._jitter_camera()
-        self.actions[:, :7] = self.joint_targets[:, self.arm_ids]
-        self.actions[:, 7] = cfg.arm.knuckle_closed
+        self.actions[:, : len(self.arm_ids)] = self.joint_targets[:, self.arm_ids]
+        self.actions[:, len(self.arm_ids)] = cfg.arm.knuckle_closed
 
     def _jitter_camera(self) -> None:
         """Put each wrist camera off its nominal mount by the randomization's noise."""
@@ -572,9 +625,10 @@ class StageExpert:
     """A scripted expert for an insertion stage, computed for every environment at once.
 
     It aligns the part on its approach from its measured pose in the fingers (as the stack's
-    skills measure it), slides it down the approach with the target never more than ``lead_m``
-    ahead of the TCP (the drives' stiffness bounds the force), searches in small circles when it
-    stops short, then opens the fingers and backs off once the part is seated.
+    skills measure it), slides it down the approach with the command never more than ``lead_m``
+    past where the free arm would hold the part (the drives' stiffness bounds the force), searches
+    in small circles across the approach when it stops short, then opens the fingers and backs off
+    once the part is seated. It steps its command as the stack's guarded controller does.
 
     Args:
         env: The stage's environment.
@@ -601,6 +655,12 @@ class StageExpert:
         self.timer = torch.zeros(n, device=device)
         self.stall = torch.zeros(n, device=device)
         self.depth = torch.zeros(n, device=device)
+        # How far along the approach the command holds the free arm beyond where it is (its sag), m.
+        self.sag = torch.zeros(n, device=device)
+        # The aim's shift across the approach that puts the part where it should be, m.
+        self.correction = torch.zeros((n, 3), device=device)
+        #: How close across the approach the part is aligned before the insert, m (the stage's).
+        self.align_m = float(env.entry.get('guide', {}).get('align_m', 0.0003))
         self.in_part_pos = torch.zeros((n, 3), device=device)
         self.in_part_quat = torch.zeros((n, 4), device=device)
         self.knuckle = torch.full((n,), env.cfg.arm.knuckle_closed, device=device)
@@ -610,6 +670,8 @@ class StageExpert:
         self.phase[:] = self.ALIGN
         self.timer[:] = 0.0
         self.stall[:] = 0.0
+        self.sag[:] = 0.0
+        self.correction[:] = 0.0
         self.knuckle[:] = self.env.cfg.arm.knuckle_closed
         part_pos, part_quat = self.env.part_pose()
         self.in_part_pos, self.in_part_quat = math_utils.subtract_frame_transforms(
@@ -623,29 +685,38 @@ class StageExpert:
         dt = env.step_dt
         self.timer += dt
         part_pos, _ = env.part_pose()
-        tcp_pos, tcp_quat = env.tcp_pose()
+        tcp_pos, _ = env.tcp_pose()
+        command = env.joint_targets[:, env.arm_ids]
+        command_pos, command_quat = env.command_tcp_pose(command)
         height = ((part_pos - env.goal_pos) * env.approach).sum(-1)
         # Where the part should be: on its approach at the depth reached, circling when stalled.
         phase_angle = 6.0 * self.stall
         circle = self.search_m * torch.clamp(self.stall, max=1.0).unsqueeze(-1)
-        across = torch.stack(
-            (torch.cos(phase_angle), torch.sin(phase_angle), torch.zeros_like(phase_angle)), -1
+        across = (
+            torch.cos(phase_angle).unsqueeze(-1) * env.across_u
+            + torch.sin(phase_angle).unsqueeze(-1) * env.across_v
         )
-        across = across - (across * env.approach).sum(-1, keepdim=True) * env.approach
         aligning = self.phase == self.ALIGN
         inserting = self.phase == self.INSERT
-        # Down the approach, never further than the lead below where the part is, and pressing
-        # at most a millimetre past its seat.
+        # Down the approach, never further than the lead past where the free arm would hold the
+        # part, and pressing at most a millimetre past its seat.
+        reach = height + self.sag - self.lead_m
         self.depth = torch.where(
             inserting,
-            torch.maximum(self.depth - self.speed_m_s * dt, height - self.lead_m).clamp(min=-0.001),
+            torch.maximum(self.depth - self.speed_m_s * dt, reach).clamp(min=-0.001),
             self.depth,
         )
-        want = (
-            env.goal_pos
-            + env.approach * self.depth.unsqueeze(-1)
-            + circle * across * inserting.unsqueeze(-1)
-        )
+        nominal = env.goal_pos + env.approach * self.depth.unsqueeze(-1)
+        # While aligning, the misses across the approach seen on the part add up into the aim, as
+        # the stack's guided insert aligns (the arm falls short the same way each time near here).
+        miss = nominal - part_pos
+        miss = miss - (miss * env.approach).sum(-1, keepdim=True) * env.approach
+        correction = self.correction + 0.3 * miss
+        correction = correction * (
+            0.005 / correction.norm(dim=-1, keepdim=True).clamp(min=1e-9)
+        ).clamp(max=1.0)
+        self.correction = torch.where(aligning.unsqueeze(-1), correction, self.correction)
+        want = nominal + self.correction + circle * across * inserting.unsqueeze(-1)
         # Turned back and forth about the approach while blocked, as far as the stage allows.
         sweep = env.cfg.stage.search_turn_rad * torch.clamp(self.stall, max=1.0)
         turn = sweep * torch.sin(3.0 * self.stall) * inserting
@@ -655,19 +726,23 @@ class StageExpert:
         target_pos, target_quat = math_utils.combine_frame_transforms(
             want, want_quat, self.in_part_pos, self.in_part_quat
         )
-        # Backing off: straight up the approach from where the TCP is, the fingers open.
+        # Backing off: straight up the approach from the command, the fingers open.
         retreating = self.phase == self.RETREAT
         target_pos = torch.where(
-            retreating.unsqueeze(-1), tcp_pos + env.approach * 0.01, target_pos
+            retreating.unsqueeze(-1), command_pos + env.approach * 0.01, target_pos
         )
+        target_quat = torch.where(retreating.unsqueeze(-1), command_quat, target_quat)
+        joints, off_m = env.arm_step_toward(target_pos, target_quat, 0.004, 0.05, command)
         holding = (self.phase == self.RELEASE) | (self.phase == self.DONE)
-        target_pos = torch.where(holding.unsqueeze(-1), tcp_pos, target_pos)
-        target_quat = torch.where((retreating | holding).unsqueeze(-1), tcp_quat, target_quat)
-        joints = env.arm_step_toward(target_pos, target_quat, 0.004, 0.05)
-        # Phase changes.
-        aligned = (tcp_pos - target_pos).norm(dim=-1) < 0.0004
-        self.phase = torch.where(aligning & aligned, self.INSERT, self.phase)
-        progress = height < self.depth + self.lead_m * 0.5
+        joints = torch.where(holding.unsqueeze(-1), command, joints)
+        # Phase changes. The free arm's sag along the approach is taken as the insert starts.
+        # Aligned, or given up on after 2 s as the stack gives up after its aligning moves.
+        close = (miss.norm(dim=-1) < self.align_m) | (self.timer > 2.0)
+        aligned = aligning & (off_m < 0.0004) & close
+        sag = ((command_pos - tcp_pos) * env.approach).sum(-1)
+        self.sag = torch.where(aligned, sag, self.sag)
+        self.phase = torch.where(aligned, self.INSERT, self.phase)
+        progress = height < self.depth - self.sag + self.lead_m * 0.5
         self.stall = torch.where(
             inserting & ~progress, self.stall + dt, torch.zeros_like(self.stall)
         )
