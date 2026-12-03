@@ -807,7 +807,7 @@ TEST(GuardedMotion, TwistPressesOnTurnsItsAngleAndSeats)
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->outcome, GuardedOutcome::kSeated) << result->message;
     EXPECT_NEAR(result->turned_rad, std::numbers::pi / 4.0, 0.005);  // rad: an eighth of a turn
-    EXPECT_NEAR(result->travelled_m, face->touch_m, 5e-4);          // m: pressed on the face
+    EXPECT_NEAR(result->travelled_m, face->touch_m, 5e-4);           // m: pressed on the face
 }
 
 TEST(GuardedMotion, TwistHeldBackEarlyEndsStuck)
