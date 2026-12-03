@@ -20,6 +20,7 @@ import isaaclab.envs.mdp as mdp
 import isaaclab.sim as sim_utils
 import numpy as np
 import torch
+import warp as wp
 import yaml
 from isaaclab.assets import ArticulationCfg, AssetBaseCfg, RigidObjectCfg
 from isaaclab.envs import DirectRLEnv, DirectRLEnvCfg
@@ -431,7 +432,9 @@ class AssemblyStageEnv(DirectRLEnv):
         data = self.robot.data
         ids = [*self.arm_ids, self.gripper_ids[0]]
         positions = data.joint_pos.torch[:, ids]
-        efforts = data.applied_torque.torch[:, ids]
+        # PhysX's measured joint forces, as the simulator publishes them to the stack, so the
+        # datasets merge (applied_torque is only the drive's estimate).
+        efforts = wp.to_torch(self.robot.root_view.get_dof_projected_joint_forces())[:, ids]
         observations = {'policy': torch.cat((positions, efforts), dim=-1)}
         if self.cfg.camera is not None:
             rgb = self.scene['wrist_camera'].data.output['rgb']
