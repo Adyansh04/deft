@@ -249,6 +249,13 @@ private:
         const Eigen::Isometry3d & grasp,
         double from,
         double to) const;
+    // Twists the part home from short of its seat through the guarded motion controller, pressed
+    // on; `start` is where the twist starts, `held` the TCP on the part.
+    [[nodiscard]] Status twistCompliant(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & start,
+        const Eigen::Isometry3d & held) const;
     // Screws the part from where it is through the guarded motion controller; `start` is where
     // the part's screw starts, `held` the TCP on the part, `from` its share of the turns to the
     // seat.

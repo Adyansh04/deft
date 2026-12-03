@@ -458,7 +458,11 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
 }
 
 std::expected<Screwed, std::string> ArmMotion::screw(
-    const Eigen::Vector3d & axis, const Eigen::Vector3d & point, double pitch_m, double max_turns)
+    const Eigen::Vector3d & axis,
+    const Eigen::Vector3d & point,
+    double pitch_m,
+    double max_turns,
+    bool right_handed)
 {
     using Action = deft_msgs::action::ScrewMove;
     if (stopped_.exchange(false))
@@ -493,7 +497,7 @@ std::expected<Screwed, std::string> ArmMotion::screw(
     goal.point.y = at.y();
     goal.point.z = at.z();
     goal.pitch_m = pitch_m;
-    goal.right_handed = true;
+    goal.right_handed = right_handed;
     goal.max_turns = max_turns;
     // Four tries of a turn back and max_turns on, at 0.2 rad/s, slower than any controller's
     // default, end well inside the wait.

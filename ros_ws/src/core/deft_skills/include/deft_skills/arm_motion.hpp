@@ -168,18 +168,21 @@ public:
         bool keep_tare = false);
 
     /**
-     * @brief Screws the held part along a right-handed thread with the arm compliant.
+     * @brief Screws the held part along a thread, or twists it home, with the arm compliant.
      * @details The guarded motion controller goes along the axis until the part presses on the
      * thread, turns it back until it drops into the thread's start, then turns it on under a
      * light force along the axis while the arm gives way across it, until the torque rises or
-     * the part stops advancing; a jam is backed off and tried again. Forces, rates and tries are
-     * the controller's. Like guarded(), the controller keeps the arm until the next MoveIt move.
+     * the part stops advancing; a jam is backed off and tried again. With a pitch of 0 it presses
+     * the part on and turns it max_turns (a bayonet). Forces, rates and tries are the controller's.
+     * Like guarded(), the controller keeps the arm until the next MoveIt move.
      *
      * @param[in] axis The way the part advances, in the planning frame; any length.
      * @param[in] point A point of the part's own axis, in the planning frame, m: the part turns
      * about it.
-     * @param[in] pitch_m The thread's advance per turn, m.
-     * @param[in] max_turns The most turns of a run-down.
+     * @param[in] pitch_m The thread's advance per turn, m; 0 for a twist.
+     * @param[in] max_turns The most turns of a run-down; a twist's turn.
+     * @param[in] right_handed Whether the part turns about the axis by the right-hand rule
+     * (clockwise seen against the axis' direction).
      *
      * @return Whether it seated and how far it got, or why it failed (no guarded controller, a
      * refused switch or goal, a fault, a stop).
@@ -188,7 +191,8 @@ public:
         const Eigen::Vector3d & axis,
         const Eigen::Vector3d & point,
         double pitch_m,
-        double max_turns);
+        double max_turns,
+        bool right_handed = true);
 
     /// @brief Whether the robot has a guarded motion controller, for guarded() and screw().
     [[nodiscard]] bool hasGuardedController() const noexcept

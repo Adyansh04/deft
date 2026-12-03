@@ -40,6 +40,8 @@ double fingerJoint(const deft_robot::GripperModel & gripper, double finger_m)
 
 // The wrist turns at least this far between two regrasps of a screw, radians.
 constexpr double kMinTurnRad = 0.1;
+// A compliant twist comes in this far short of its seat and presses the part on itself, m.
+constexpr double kTwistGapM = 0.003;
 // How far along a screw the TCP is probed to learn which way the wrist turns, radians.
 constexpr double kProbeTurnRad = 0.2;
 // The most moves a guided insert makes to align its part out of contact; each one starts from the
@@ -393,6 +395,10 @@ StageRunner::Status StageRunner::place(
                     });
             case StageMotion::kTwist:
                 phase("twisting");
+                if (motion.hasGuardedController())
+                {
+                    return twistCompliant(motion, stage, start, grasp.in_part);
+                }
                 return turn(motion, stage, mate, grasp.in_part, 1.0, 0.0);
             case StageMotion::kInsert:
                 if (stage.guide.has_value())
@@ -407,9 +413,17 @@ StageRunner::Status StageRunner::place(
         }
         return {};
     };
-    // A guided insert comes straight in only to where its guided moves start.
-    const Eigen::Isometry3d in_to =
-        stage.guide ? backedOff(stage, start, stage.guide->from_m) : start;
+    // A guided insert comes straight in only to where its guided moves start, a compliant twist
+    // to short of its seat: it presses the part on itself.
+    Eigen::Isometry3d in_to = start;
+    if (stage.guide)
+    {
+        in_to = backedOff(stage, start, stage.guide->from_m);
+    }
+    else if (stage.motion == StageMotion::kTwist && motion.hasGuardedController())
+    {
+        in_to = backedOff(stage, start, kTwistGapM);
+    }
     return motion.toJoints(*above)
         .and_then([&] { return allowed.add(stage.contacts); })
         .and_then([&] { return stopIf(cancelled); })
@@ -540,6 +554,31 @@ StageRunner::Status StageRunner::turn(
         {
             return moved;
         }
+    }
+    return {};
+}
+
+StageRunner::Status StageRunner::twistCompliant(
+    ArmMotion & motion,
+    const Stage & stage,
+    const Eigen::Isometry3d & start,
+    const Eigen::Isometry3d & held) const
+{
+    // Down onto its seat and turned about its own axis where it sits in the fingers; clockwise
+    // seen from above turns by the right-hand rule about the downward axis.
+    const Eigen::Vector3d axis = -(start.linear() * stage.approach_axis);
+    const Eigen::Vector3d point = (motion.tcpPose() * held.inverse()).translation();
+    const double turn_rad = stageTurn(stage);
+    const auto twisted = motion.screw(
+        axis, point, 0.0, std::abs(turn_rad) / (2.0 * std::numbers::pi), turn_rad < 0.0);
+    if (!twisted)
+    {
+        return std::unexpected(twisted.error());
+    }
+    if (!twisted->seated)
+    {
+        return std::unexpected(
+            std::format("the {} did not twist home: {}", stage.part, twisted->why));
     }
     return {};
 }
