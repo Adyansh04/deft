@@ -369,6 +369,13 @@ class AssemblyStageEnv(DirectRLEnv):
         # The approach in the world: the goal's frame takes the part's approach axis there.
         axis = torch.tensor(self.entry.get('approach_axis', [0.0, 0.0, 1.0]), **to).repeat(n, 1)
         self.approach = math_utils.quat_apply(self.goal_quat, axis)
+        # Two directions across the approach, for searching about it.
+        helper = torch.tensor([0.0, 0.0, 1.0], **to).repeat(n, 1)
+        upright = (self.approach * helper).sum(-1, keepdim=True).abs() > 0.9
+        helper = torch.where(upright, torch.tensor([1.0, 0.0, 0.0], **to), helper)
+        across = torch.cross(self.approach, helper, dim=-1)
+        self.across_u = torch.nn.functional.normalize(across, dim=-1)
+        self.across_v = torch.cross(self.approach, self.across_u, dim=-1)
         self.open_knuckle = arm.knuckle_for(float(grasp.get('width_m', 0.03)) + 0.01)
         self.joint_targets = torch.zeros((n, robot.num_joints), **to)
         self.actions = torch.zeros((n, self.cfg.action_space), **to)
