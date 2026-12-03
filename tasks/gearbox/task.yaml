@@ -99,13 +99,14 @@ scene:
     shaft: {in: tray, xyz: [0.050, -0.038, 0.006]}
   # Assembled. The shaft stands in its socket, 15 mm deep; each gear rests on its shoulder 2 mm
   # above the base, gear B turned half a tooth (7.5 degrees) into mesh with gear A; the nut seats
-  # on gear B's hub at the yaw its thread's phase gives (measured on the meshes); the cap sits on
-  # gear A's hub turned 45 degrees clockwise from its entry; the cover stops at the rail's end.
+  # on gear B's hub at the yaw its thread's phase gives (where it seats in Isaac Sim, within the
+  # thread's play of about 20 degrees); the cap sits on gear A's hub turned 45 degrees clockwise
+  # from its entry; the cover stops at the rail's end.
   goal:
     shaft: {in: base, xyz: [-0.02515, 0.025, 0.007]}
     gear_a: {in: shaft, xyz: [0.0, 0.0, 0.017]}
     gear_b: {in: base, xyz: [0.02515, 0.025, 0.024], rpy: [0, 0, 7.5]}
-    nut: {in: base, xyz: [0.02515, 0.025, 0.048], rpy: [0, 0, 204]}
+    nut: {in: base, xyz: [0.02515, 0.025, 0.048], rpy: [0, 0, 163]}
     cap: {in: shaft, xyz: [0.0, 0.0, 0.041], rpy: [0, 0, -45]}
     slider: {in: base, xyz: [0.020, -0.040, 0.0143]}
 
