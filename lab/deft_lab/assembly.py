@@ -124,6 +124,8 @@ class AssemblyStageEnvCfg(DirectRLEnvCfg):
     camera: TiledCameraCfg | None = None
     decimation = 16
     episode_length_s = 20.0
+    # A render after each reset, or a camera's first frame shows the scene before it.
+    num_rerenders_on_reset = 1
     #: The arm's joint targets and the knuckle's, rad.
     action_space = 8
     #: Joint positions (arm, knuckle) and efforts (arm, knuckle), as the stack's recorder stores.
