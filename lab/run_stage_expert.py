@@ -95,6 +95,8 @@ def main() -> None:
         # Pages are only taken as frames are written: an episode's length, not the time limit.
         wrist = np.zeros((steps_max, *obs['wrist'].shape), dtype=np.uint8) if camera else None
         finished = np.full(n, -1)
+        # Seated as the expert finished: the episode ends there, whatever the part does later.
+        success = np.zeros(n, dtype=bool)
         started = time.perf_counter()
         step = 0
         while step < steps_max:
@@ -107,21 +109,25 @@ def main() -> None:
             if viewer is not None:
                 overview.append(viewer.render_rgb_array())
             done = expert.done().cpu().numpy()
-            finished[(finished < 0) & done] = step
+            now_done = (finished < 0) & done
+            finished[now_done] = step
+            success[now_done] = env.seated().cpu().numpy()[now_done]
             step += 1
             # Every environment resets together at the time limit; finished ones hold till then.
             if bool(done.all()) or bool(truncated.any()):
                 break
         wall_s = time.perf_counter() - started
-        success = (expert.done() & env.seated()).cpu().numpy()
         total += n
         seated_total += int(success.sum())
         wall_total += wall_s
-        phases = torch.bincount(expert.phase, minlength=5).tolist()
+        counts = torch.bincount(expert.phase, minlength=len(StageExpert.PHASES)).tolist()
+        phases = ', '.join(
+            f'{name} {k}' for name, k in zip(StageExpert.PHASES, counts, strict=True)
+        )
         print(
             f'Round {round_index}: {int(success.sum())} of {n} seated, released and backed off '
-            f'(phases align/insert/release/retreat/done {phases}); {step * env.step_dt:.1f} s '
-            f'simulated in {wall_s:.1f} s',
+            f'(phases at the end: {phases}); {step * env.step_dt:.1f} s simulated in '
+            f'{wall_s:.1f} s',
             flush=True,
         )
         if args.record:
