@@ -376,6 +376,12 @@ class AssemblyStageEnv(DirectRLEnv):
         across = torch.cross(self.approach, helper, dim=-1)
         self.across_u = torch.nn.functional.normalize(across, dim=-1)
         self.across_v = torch.cross(self.approach, self.across_u, dim=-1)
+        # A twist stage goes on turned back from its goal by the twist, then turns into it.
+        self.twist_rad = float(np.radians(self.entry.get('twist_deg', 0.0)))
+        back = torch.full((n,), -self.twist_rad, **to)
+        self.entry_quat = math_utils.quat_mul(
+            math_utils.quat_from_angle_axis(back, self.approach), self.goal_quat
+        )
         self.open_knuckle = arm.knuckle_for(float(grasp.get('width_m', 0.03)) + 0.01)
         self.joint_targets = torch.zeros((n, robot.num_joints), **to)
         self.actions = torch.zeros((n, self.cfg.action_space), **to)
@@ -504,10 +510,26 @@ class AssemblyStageEnv(DirectRLEnv):
         time_out = self.episode_length_buf >= self.max_episode_length - 1
         return torch.zeros_like(time_out), time_out
 
-    def seated(self, tolerance_m: float = 0.0015) -> torch.Tensor:
-        """Return which environments have the part at its goal, within a tolerance in metres."""
+    def placed(self, tolerance_m: float = 0.0015) -> torch.Tensor:
+        """Return which environments have the part at its goal's position, within metres."""
         pos, _ = self.part_pose()
         return (pos - self.goal_pos).norm(dim=-1) < tolerance_m
+
+    def seated(self, tolerance_m: float = 0.0015) -> torch.Tensor:
+        """Return which environments have the part at its goal: placed, and turned in if it twists.
+
+        A twisting part counts within the last tenth of its twist, where the stack's twist ends on
+        its stop.
+
+        Args:
+            tolerance_m: How far the part may be from its goal's position, m.
+        """
+        seated = self.placed(tolerance_m)
+        if self.twist_rad:
+            _, quat = self.part_pose()
+            turn_rad = math_utils.quat_error_magnitude(quat, self.goal_quat)
+            seated &= turn_rad < 0.1 * abs(self.twist_rad)
+        return seated
 
     # Resets -----------------------------------------------------------------------------------
 
@@ -543,7 +565,7 @@ class AssemblyStageEnv(DirectRLEnv):
         start_pos = self.goal_pos + self.approach * back + offset
         yaw = rand()[:, :1].squeeze(-1) * cfg.stage.start_yaw_noise_rad
         start_quat = math_utils.quat_mul(
-            math_utils.quat_from_angle_axis(yaw, self.approach), self.goal_quat
+            math_utils.quat_from_angle_axis(yaw, self.approach), self.entry_quat
         )
         tcp_pos, tcp_quat = math_utils.combine_frame_transforms(
             start_pos, start_quat, self.grasp_pos, self.grasp_quat
@@ -627,17 +649,21 @@ class StageExpert:
     It aligns the part on its approach from its measured pose in the fingers (as the stack's
     skills measure it), slides it down the approach with the command never more than ``lead_m``
     past where the free arm would hold the part (the drives' stiffness bounds the force), searches
-    in small circles across the approach when it stops short, then opens the fingers and backs off
-    once the part is seated. It steps its command as the stack's guarded controller does.
+    in small circles across the approach when it stops short, turns a twisting part into its goal
+    once it is on, then opens the fingers and backs off once the part is seated. It steps its
+    command as the stack's guarded controller does.
 
     Args:
         env: The stage's environment.
         speed_m_s: Speed along the approach, m/s.
         lead_m: Furthest the target leads the TCP along the approach, m.
         search_m: Radius of the search circles, m.
+        twist_rad_s: Rate a twisting part is turned at, rad/s.
     """
 
-    ALIGN, INSERT, RELEASE, RETREAT, DONE = range(5)
+    #: The phases, in order.
+    PHASES = ('align', 'insert', 'twist', 'release', 'retreat', 'done')
+    ALIGN, INSERT, TWIST, RELEASE, RETREAT, DONE = range(len(PHASES))
 
     def __init__(
         self,
@@ -645,11 +671,13 @@ class StageExpert:
         speed_m_s: float = 0.01,
         lead_m: float = 0.0006,
         search_m: float = 0.0005,
+        twist_rad_s: float = 0.5,
     ) -> None:
         self.env = env
         self.speed_m_s = speed_m_s
         self.lead_m = lead_m
         self.search_m = search_m
+        self.twist_rad_s = twist_rad_s
         n, device = env.num_envs, env.device
         self.phase = torch.zeros(n, dtype=torch.long, device=device)
         self.timer = torch.zeros(n, device=device)
@@ -664,12 +692,15 @@ class StageExpert:
         self.in_part_pos = torch.zeros((n, 3), device=device)
         self.in_part_quat = torch.zeros((n, 4), device=device)
         self.knuckle = torch.full((n,), env.cfg.arm.knuckle_closed, device=device)
+        # How far a twisting part has been turned from its entry, rad.
+        self.turned = torch.zeros(n, device=device)
 
     def reset(self) -> None:
         """Start every environment's episode over: measure how each part sits in the fingers."""
         self.phase[:] = self.ALIGN
         self.timer[:] = 0.0
         self.stall[:] = 0.0
+        self.turned[:] = 0.0
         self.sag[:] = 0.0
         self.correction[:] = 0.0
         self.knuckle[:] = self.env.cfg.arm.knuckle_closed
@@ -698,11 +729,12 @@ class StageExpert:
         )
         aligning = self.phase == self.ALIGN
         inserting = self.phase == self.INSERT
+        twisting = self.phase == self.TWIST
         # Down the approach, never further than the lead past where the free arm would hold the
         # part, and pressing at most a millimetre past its seat.
         reach = height + self.sag - self.lead_m
         self.depth = torch.where(
-            inserting,
+            inserting | twisting,
             torch.maximum(self.depth - self.speed_m_s * dt, reach).clamp(min=-0.001),
             self.depth,
         )
@@ -720,8 +752,14 @@ class StageExpert:
         # Turned back and forth about the approach while blocked, as far as the stage allows.
         sweep = env.cfg.stage.search_turn_rad * torch.clamp(self.stall, max=1.0)
         turn = sweep * torch.sin(3.0 * self.stall) * inserting
+        # A twisting part turns from its entry into its goal at the twist rate, pressed on.
+        twist = env.twist_rad
+        turned = (self.turned + self.twist_rad_s * dt * np.sign(twist)).clamp(
+            min(0.0, twist), max(0.0, twist)
+        )
+        self.turned = torch.where(twisting, turned, self.turned)
         want_quat = math_utils.quat_mul(
-            math_utils.quat_from_angle_axis(turn, env.approach), env.goal_quat
+            math_utils.quat_from_angle_axis(turn + self.turned, env.approach), env.entry_quat
         )
         target_pos, target_quat = math_utils.combine_frame_transforms(
             want, want_quat, self.in_part_pos, self.in_part_quat
@@ -749,7 +787,9 @@ class StageExpert:
             inserting & ~progress, self.stall + dt, torch.zeros_like(self.stall)
         )
         seated = env.seated()
-        start_release = inserting & seated
+        start_twist = inserting & env.placed() & ~seated
+        self.phase = torch.where(start_twist, self.TWIST, self.phase)
+        start_release = (inserting | twisting) & seated
         self.phase = torch.where(start_release, self.RELEASE, self.phase)
         self.timer = torch.where(start_release, torch.zeros_like(self.timer), self.timer)
         self.knuckle = torch.where(
