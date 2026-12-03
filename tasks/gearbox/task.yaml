@@ -171,12 +171,13 @@ stages:
     contacts: [[nut, base], [nut, gear_b], [nut, tray]]
   # Across its round sides (fingers along the part's y), which keeps the fingers off the nut while
   # it turns, high enough that the fingertips stay 5 mm above gear A; pushed down with its slots on
-  # the lugs, then turned 45 degrees clockwise.
+  # the lugs, then turned 45 degrees clockwise, aimed 0.4 mm above gear A (the arm sags some 0.25 mm
+  # here; the lugs have 0.3 mm of play in the cap's run): a position move pressed onto gear A stalls.
   - name: cap
     part: cap
     grasp: {xyz: [0.0, 0.0, 0.037], rpy: [180, 0, 0], opening_m: 0.019, width_m: 0.03, symmetry: 2}
     approach_m: 0.03
-    release_m: 0.0002
+    release_m: 0.0004
     motion: twist
     twist_deg: -45
     contacts: [[cap, shaft], [cap, gear_a], [cap, tray]]
