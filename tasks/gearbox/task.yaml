@@ -115,11 +115,12 @@ scene:
 # what the part lands on and of the parts beside it. opening_m is each finger's opening from
 # closed. Guided inserts start 2 to 5 mm out of contact and push on in guarded moves.
 stages:
-  # Across the round journal, clear of the lugs (fingers along the part's x). The hex would go in
-  # at any of its six turns, but gear A turns with the shaft and gear B's mesh is set for this one.
+  # Across the round journal, clear of the lugs (fingers along the part's x), opened little: at the
+  # base the fingers point at the thread post 50 mm away. The hex would go in at any of its six
+  # turns, but gear A turns with the shaft and gear B's mesh is set for this one.
   - name: shaft
     part: shaft
-    grasp: {xyz: [0.0, 0.0, 0.056], rpy: [180, 0, 90], opening_m: 0.015, width_m: 0.016, symmetry: 1}
+    grasp: {xyz: [0.0, 0.0, 0.056], rpy: [180, 0, 90], opening_m: 0.011, width_m: 0.016, symmetry: 1}
     approach_m: 0.03
     release_m: 0.0
     motion: insert
@@ -168,10 +169,11 @@ stages:
        spiral_m: 0.0002, tries: 1}
     contacts: [[nut, base], [nut, gear_b], [nut, tray]]
   # Across its round sides (fingers along the part's y), which keeps the fingers off the nut while
-  # it turns; pushed down with its slots on the lugs, then turned 45 degrees clockwise.
+  # it turns, high enough that the fingertips stay 5 mm above gear A; pushed down with its slots on
+  # the lugs, then turned 45 degrees clockwise.
   - name: cap
     part: cap
-    grasp: {xyz: [0.0, 0.0, 0.033], rpy: [180, 0, 0], opening_m: 0.019, width_m: 0.03, symmetry: 2}
+    grasp: {xyz: [0.0, 0.0, 0.037], rpy: [180, 0, 0], opening_m: 0.019, width_m: 0.03, symmetry: 2}
     approach_m: 0.03
     release_m: 0.0
     motion: twist
