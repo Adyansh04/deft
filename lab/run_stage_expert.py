@@ -2,10 +2,10 @@
 
 Prints, for each round of every environment, how many seated their part and how long the round
 took in simulated and wall time, then the successful episodes a wall hour. With ``--record`` each
-successful episode is written as a compressed numpy file (``state`` (T, 16), ``action`` (T, 8),
-``wrist`` (T, 360, 640, 3) uint8, ``task``): episodes_to_lerobot.py turns them into a LeRobot
-dataset like the stack's. On the Kinova Gen3, in the sim image with /deft/lab and the robot's
-folder on PYTHONPATH:
+successful episode is written as a compressed numpy file (``state``, ``action`` and the ``wrist``
+camera's uint8 frames, a row a step, and ``task``): episodes_to_lerobot.py turns them into a
+LeRobot dataset like the stack's. On the Kinova Gen3, in the sim image with /deft/lab and the
+robot's folder on PYTHONPATH:
 
     /isaaclab/isaaclab.sh -p /deft/lab/run_stage_expert.py --task Gen3-Gearbox-Shaft \\
         --num_envs 32 --rounds 3 \\
@@ -34,21 +34,20 @@ parser.add_argument('--no_camera', action='store_true', help='Run without the wr
 parser.add_argument('--record', type=Path, help='Directory for the successful episodes')
 parser.add_argument('--text', default='', help="The episodes' task text, for the dataset")
 parser.add_argument(
-    '--video', type=Path, help='Directory for an overview of every environment (frames as numpy)'
+    '--overview', type=Path, help='Directory for a clip of every environment (frames as numpy)'
 )
 AppLauncher.add_app_launcher_args(parser)
 args = parser.parse_args()
 # The scene's camera is added when the task is made, after the launcher scans for cameras.
-args.enable_cameras = not args.no_camera or args.video is not None
+args.enable_cameras = not args.no_camera or args.overview is not None
 app = AppLauncher(args).app
 
 import gymnasium as gym  # noqa: E402  (after the app starts)
-import isaaclab.sim as sim_utils  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from deft_lab.assembly import StageExpert  # noqa: E402
-from isaaclab.sensors import CameraCfg  # noqa: E402
 from isaaclab_tasks.utils import parse_env_cfg  # noqa: E402
+from isaaclab_visualizers.kit import KitVisualizerCfg  # noqa: E402
 
 
 def save(path: Path, state: np.ndarray, action: np.ndarray, wrist: np.ndarray | None) -> None:
@@ -66,23 +65,20 @@ def main() -> None:
     cfg = parse_env_cfg(args.task, device=args.device, num_envs=args.num_envs)
     if args.no_camera:
         cfg.camera = None
-    if args.video:
-        # One camera over the whole grid of environments, placed once they are laid out.
-        cfg.scene.overview = CameraCfg(
-            prim_path='/World/Overview',
-            data_types=['rgb'],
-            spawn=sim_utils.PinholeCameraCfg(focal_length=18.0, clipping_range=(0.1, 200.0)),
-            width=1280,
-            height=720,
-        )
+    if args.overview:
+        # The Kit viewport without a window: one camera over every environment.
+        cfg.sim.visualizer_cfgs = [
+            KitVisualizerCfg(headless=True, window_width=1280, window_height=720)
+        ]
     env = gym.make(args.task, cfg=cfg).unwrapped
-    overview = []
-    if args.video:
-        origins = env.scene.env_origins
-        centre = origins.mean(0)
-        extent = float((origins.max(0).values - origins.min(0).values).norm()) + 2.0
-        eye = centre + torch.tensor([-0.45, -0.55, 0.35], device=env.device) * extent
-        env.scene['overview'].set_world_poses_from_view(eye.unsqueeze(0), centre.unsqueeze(0))
+    overview, viewer = [], None
+    if args.overview:
+        viewer = next(v for v in env.sim.visualizers if hasattr(v, 'render_rgb_array'))
+        # From outside one corner of the grid along its diagonal: near arms large, the rest behind.
+        low, high = env.scene.env_origins.min(0).values, env.scene.env_origins.max(0).values
+        eye = low + torch.tensor([-1.5, -1.5, 2.5], device=env.device)
+        target = low + 0.35 * (high - low) + torch.tensor([0.0, 0.0, 0.2], device=env.device)
+        viewer.set_camera_view(eye.tolist(), target.tolist())
     expert = StageExpert(env)
     n = env.num_envs
     steps_max = int(env.max_episode_length) + 1
@@ -93,10 +89,11 @@ def main() -> None:
     for round_index in range(args.rounds):
         obs, _ = env.reset()
         expert.reset()
-        states = np.zeros((steps_max, n, 16), dtype=np.float32)
-        actions = np.zeros((steps_max, n, 8), dtype=np.float32)
+        states = np.zeros((steps_max, n, env.cfg.observation_space), dtype=np.float32)
+        actions = np.zeros((steps_max, n, env.cfg.action_space), dtype=np.float32)
         camera = args.record is not None and 'wrist' in obs
-        wrist = np.zeros((steps_max, n, 360, 640, 3), dtype=np.uint8) if camera else None
+        # Pages are only taken as frames are written: an episode's length, not the time limit.
+        wrist = np.zeros((steps_max, *obs['wrist'].shape), dtype=np.uint8) if camera else None
         finished = np.full(n, -1)
         started = time.perf_counter()
         step = 0
@@ -107,9 +104,8 @@ def main() -> None:
             if wrist is not None:
                 wrist[step] = obs['wrist'].cpu().numpy()
             obs, _, _, truncated, _ = env.step(action)
-            if args.video:
-                rgb = env.scene['overview'].data.output['rgb']
-                overview.append(getattr(rgb, 'torch', rgb)[0, ..., :3].cpu().numpy())
+            if viewer is not None:
+                overview.append(viewer.render_rgb_array())
             done = expert.done().cpu().numpy()
             finished[(finished < 0) & done] = step
             step += 1
@@ -148,10 +144,10 @@ def main() -> None:
         flush=True,
     )
     writer.shutdown()
-    if args.video:
-        args.video.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(args.video / 'overview.npz', frames=np.stack(overview))
-        print(f'{len(overview)} overview frames in {args.video}', flush=True)
+    if args.overview:
+        args.overview.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(args.overview / 'overview.npz', frames=np.stack(overview))
+        print(f'{len(overview)} overview frames in {args.overview}', flush=True)
     env.close()
 
 
