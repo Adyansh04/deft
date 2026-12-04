@@ -52,6 +52,13 @@ world:
   task_seed: null
   task_jitter: {xy_m: 0.015, yaw_deg: 8.0}
   light_intensity: 1000.0
+  # Each task reset draws a new look, as the Isaac Lab stages do, so camera policies see variety:
+  # the dome light's intensity and tint (each channel up to the variation below white) and every
+  # moving part's colour (each channel in the range). null: as light_intensity and task.yaml say.
+  look_randomization:
+    light_intensity: [500.0, 2000.0]
+    light_color_variation: 0.15
+    part_colour: [0.05, 0.95]
   floor_colour: [0.35, 0.35, 0.37]
   # The arm stands at the table's edge: the robot's base at the world origin on the top (z 0).
   # Must agree with config/overrides/deft_skills.yaml's table.
