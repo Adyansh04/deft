@@ -104,11 +104,17 @@ GEN3_ARM = ArmCfg(
 )
 
 
+#: The link the vision module sits on, where the URDF importer nests it: each link under its parent.
+GEN3_CAMERA_LINK = (
+    '{ENV_REGEX_NS}/Robot/Geometry/world/base_link/shoulder_link/half_arm_1_link/half_arm_2_link/'
+    'forearm_link/spherical_wrist_1_link/spherical_wrist_2_link/bracelet_link/end_effector_link'
+)
+
 #: The vision module's colour camera where the URDF puts camera_color_frame (an optical frame,
 #: on end_effector_link turned half a turn about z), at the stack's recorded 640 x 360: Kinova's
 #: 68.7 degree diagonal at 1280 x 720 is fx 1074.3 px, so 537.15 px here (17.588 mm over 20.955).
 GEN3_WRIST_CAMERA = TiledCameraCfg(
-    prim_path='{ENV_REGEX_NS}/Robot/end_effector_link/wrist_camera',
+    prim_path=f'{GEN3_CAMERA_LINK}/wrist_camera',
     offset=TiledCameraCfg.OffsetCfg(
         pos=(0.0, 0.05639, -0.00305), rot=(0.0, 0.0, 1.0, 0.0), convention='ros'
     ),
@@ -145,6 +151,15 @@ class Gen3GearboxGearBCfg(Gen3GearboxShaftCfg):
 
 
 @configclass
+class Gen3GearboxNutCfg(Gen3GearboxShaftCfg):
+    """The nut onto the threaded post, screwed down its 3.75 turns to gear B's hub."""
+
+    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='nut')
+    # 3.75 turns at the expert's 0.5 rad/s take some 47 s.
+    episode_length_s = 70.0
+
+
+@configclass
 class Gen3GearboxCapCfg(Gen3GearboxShaftCfg):
     """The cap onto gear A's hub, then turned 45 degrees to lock on the shaft."""
 
@@ -153,9 +168,9 @@ class Gen3GearboxCapCfg(Gen3GearboxShaftCfg):
 
 @configclass
 class Gen3GearboxSliderCfg(Gen3GearboxShaftCfg):
-    """The cover into the base's dovetail rail, from 10 cm beyond it, to its stop."""
+    """The cover into the base's dovetail rail, from the stack's handover 85 mm out, to its stop."""
 
-    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='slider', start_back_m=0.1)
+    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='slider')
     # The cover slides some 80 mm along the rail against its friction, at about 4 mm/s.
     episode_length_s = 40.0
 

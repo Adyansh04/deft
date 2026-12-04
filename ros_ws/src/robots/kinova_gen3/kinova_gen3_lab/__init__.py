@@ -18,6 +18,7 @@ GEARBOX_TASKS = {
     'Gen3-Gearbox-Shaft': 'Gen3GearboxShaftCfg',
     'Gen3-Gearbox-GearA': 'Gen3GearboxGearACfg',
     'Gen3-Gearbox-GearB': 'Gen3GearboxGearBCfg',
+    'Gen3-Gearbox-Nut': 'Gen3GearboxNutCfg',
     'Gen3-Gearbox-Cap': 'Gen3GearboxCapCfg',
     'Gen3-Gearbox-Slider': 'Gen3GearboxSliderCfg',
 }
