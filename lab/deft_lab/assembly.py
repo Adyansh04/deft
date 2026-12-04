@@ -527,12 +527,11 @@ class AssemblyStageEnv(DirectRLEnv):
         Jt = J.transpose(1, 2)
         damping = 0.05**2 * torch.eye(6, device=self.device).unsqueeze(0)
         step = Jt @ torch.linalg.solve(J @ Jt + damping, error)
-        # In the arm's null space its joints are held to the posture, as the stack's arm keeps
-        # its shape: a 7-joint arm turns its tool on the wrist instead of drifting about its
-        # shoulder-wrist line. The last joint, which rolls the tool, is left free.
-        null = torch.eye(J.shape[2], device=self.device) - Jt @ torch.linalg.solve(
-            J @ Jt + damping, J
-        )
+        # In the arm's null space its joints are held to the posture, as the stack's arm keeps its
+        # shape (a 7-joint arm turns its tool on the wrist); the last joint, which rolls the tool,
+        # is free. The null space is exact: the damped inverse's would hold the TCP back too.
+        free = torch.linalg.svd(J).Vh[:, J.shape[1] :]
+        null = free.transpose(1, 2) @ free
         back = math_utils.wrap_to_pi(self.posture - command)
         back[:, -1] = 0.0
         step = step + POSTURE_GAIN * null @ back.unsqueeze(-1)
