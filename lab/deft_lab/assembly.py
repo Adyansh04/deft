@@ -92,9 +92,6 @@ class RandomizationCfg:
     light_color_variation: float = 0.15
     #: The parts' colours, each channel drawn in this range (prints come in any colour).
     part_color: tuple[float, float] = (0.05, 0.95)
-    #: The wrist camera's mount off its nominal pose, m and rad (uniform, each way).
-    camera_offset_m: float = 0.002
-    camera_turn_rad: float = 0.017
 
 
 @configclass
@@ -616,30 +613,8 @@ class AssemblyStageEnv(DirectRLEnv):
         # episode measures them.
         for _ in range(24):
             self.step_physics()
-        if cfg.camera is not None:
-            self._jitter_camera()
         self.actions[:, : len(self.arm_ids)] = self.joint_targets[:, self.arm_ids]
         self.actions[:, len(self.arm_ids)] = cfg.arm.knuckle_closed
-
-    def _jitter_camera(self) -> None:
-        """Put each wrist camera off its nominal mount by the randomization's noise."""
-        r = self.cfg.stage.randomization
-        camera = self.cfg.camera
-        link = self.robot.body_names.index(camera.prim_path.split('/')[-2])
-        n = self.num_envs
-        offset = torch.tensor(camera.offset.pos, device=self.device).repeat(n, 1)
-        offset += r.camera_offset_m * (2.0 * torch.rand((n, 3), device=self.device) - 1.0)
-        axis = torch.nn.functional.normalize(torch.randn((n, 3), device=self.device), dim=-1)
-        angle = r.camera_turn_rad * (2.0 * torch.rand(n, device=self.device) - 1.0)
-        turn = math_utils.quat_from_angle_axis(angle, axis)
-        mount = torch.tensor(camera.offset.rot, device=self.device).repeat(n, 1)
-        pos, quat = math_utils.combine_frame_transforms(
-            self.robot.data.body_pos_w.torch[:, link],
-            self.robot.data.body_quat_w.torch[:, link],
-            offset,
-            math_utils.quat_mul(turn, mount),
-        )
-        self.scene['wrist_camera'].set_world_poses(pos, quat, convention='ros')
 
     def _write_joints(self, joints: torch.Tensor) -> None:
         """Put every environment's joints at positions, at rest, and step once to update."""
