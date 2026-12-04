@@ -34,6 +34,9 @@ parser.add_argument('--no_camera', action='store_true', help='Run without the wr
 parser.add_argument('--record', type=Path, help='Directory for the successful episodes')
 parser.add_argument('--text', default='', help="The episodes' task text, for the dataset")
 parser.add_argument(
+    '--seed', type=int, help='Random seed; without one, torch draws the same numbers in every run'
+)
+parser.add_argument(
     '--overview', type=Path, help='Directory for a clip of every environment (frames as numpy)'
 )
 AppLauncher.add_app_launcher_args(parser)
@@ -63,6 +66,7 @@ def main() -> None:
     module, function = args.register.rsplit('.', 1)
     getattr(importlib.import_module(module), function)()
     cfg = parse_env_cfg(args.task, device=args.device, num_envs=args.num_envs)
+    cfg.seed = args.seed
     if args.no_camera:
         cfg.camera = None
     if args.overview:
