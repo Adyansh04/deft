@@ -11,6 +11,7 @@ resets at once. Python because Isaac Lab is Python.
 
 from __future__ import annotations
 
+import os
 import random
 import sys
 from dataclasses import MISSING
@@ -354,6 +355,31 @@ class AssemblyStageEnv(DirectRLEnv):
         self.arm_ids = [robot.joint_names.index(name) for name in arm.arm_joints]
         self.gripper_ids = [robot.joint_names.index(name) for name in arm.gripper_mimic]
         self.gripper_mimic = torch.tensor(list(arm.gripper_mimic.values()), device=self.device)
+        # The second finger: the first gripper joint after the knuckle with stops of its own (the
+        # linkage's passive joints have none), and its multiple of the knuckle's angle.
+        limits = robot.data.joint_pos_limits.torch[0, self.gripper_ids]
+        stops = (limits.abs() < 1.0e6).all(-1).tolist()
+        mimic = list(arm.gripper_mimic.values())
+        second = next((i for i in range(1, len(stops)) if stops[i]), None)
+        self.finger_pair = (
+            None
+            if second is None
+            else (self.gripper_ids[0], self.gripper_ids[second], mimic[second] / mimic[0])
+        )
+        # Each passive linkage joint and the knuckle on its side (the one its name shares the
+        # longest start with), and its multiple of that knuckle's angle.
+        names = list(arm.gripper_mimic)
+        knuckles = [0] if second is None else [0, second]
+        linkage = [i for i in range(1, len(names)) if not stops[i]]
+        side = [
+            max(knuckles, key=lambda k, i=i: len(os.path.commonprefix([names[i], names[k]])))
+            for i in linkage
+        ]
+        self.linkage_ids = [self.gripper_ids[i] for i in linkage]
+        self.linkage_knuckle_ids = [self.gripper_ids[k] for k in side]
+        self.linkage_ratio = torch.tensor(
+            [mimic[i] / mimic[k] for i, k in zip(linkage, side, strict=True)], device=self.device
+        )
         self.tcp_id = robot.body_names.index(arm.tcp_body)
         n = self.num_envs
         to = {'device': self.device, 'dtype': torch.float32}
@@ -505,7 +531,27 @@ class AssemblyStageEnv(DirectRLEnv):
         self.joint_targets[:, self.gripper_ids] = self.actions[:, arm, None] * self.gripper_mimic
 
     def _apply_action(self) -> None:
-        self.robot.set_joint_position_target_index(target=self.joint_targets)
+        self._send_targets()
+
+    def _send_targets(self) -> None:
+        """Send the joint targets to the drives, both fingers steered onto their mimic relation.
+
+        The real 2F-85's fingers are one mechanism, the simulated ones two drives: as the stack's
+        simulator does, each knuckle's target is moved by half their deviation from the relation,
+        so a held part stays centred between the pads; the linkage follows the knuckles.
+        """
+        q = self.robot.data.joint_pos.torch
+        targets = self.joint_targets.clone()
+        if self.finger_pair is not None:
+            lead, follow, multiplier = self.finger_pair
+            deviation = q[:, follow] - multiplier * q[:, lead]
+            targets[:, follow] -= deviation / 2.0
+            targets[:, lead] += deviation / (2.0 * multiplier)
+        # The linkage follows its knuckle where the knuckle is, as the real four-bar keeps the
+        # pads parallel: driven to the command, a part that stops the knuckle short tilts the pads
+        # and drops the fingertips below the part.
+        targets[:, self.linkage_ids] = q[:, self.linkage_knuckle_ids] * self.linkage_ratio
+        self.robot.set_joint_position_target_index(target=targets)
 
     def _get_observations(self) -> dict:
         data = self.robot.data
@@ -623,12 +669,13 @@ class AssemblyStageEnv(DirectRLEnv):
         for _ in range(60):
             self.part.write_root_pose_to_sim_index(root_pose=pose)
             self.part.write_root_velocity_to_sim_index(root_velocity=still)
-            self.robot.set_joint_position_target_index(target=self.joint_targets)
+            self._send_targets()
             self.step_physics()
         self.sim.physics_manager.set_gravity(tuple(cfg.sim.gravity))
         # The arm sags on its drives and the part settles in the fingers (0.1 s) before the
         # episode measures them.
         for _ in range(24):
+            self._send_targets()
             self.step_physics()
         self.actions[:, : len(self.arm_ids)] = self.joint_targets[:, self.arm_ids]
         self.actions[:, len(self.arm_ids)] = cfg.arm.knuckle_closed
