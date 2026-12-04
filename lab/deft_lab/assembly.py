@@ -41,6 +41,8 @@ import task_usd  # noqa: E402
 
 #: Where the parts' USD files are written (sim/task_usd.py's cache).
 USD_CACHE = ROOT / 'data' / 'lab' / 'task_usd'
+#: The share of the arm's way back to its posture, along its null space, taken in one IK step.
+POSTURE_GAIN = 0.2
 
 
 @configclass
@@ -113,6 +115,10 @@ class StageCfg:
     #: How far the expert turns the part each way about its approach while it is blocked, rad
     #: (a gear finding its mate's teeth); 0 for none.
     search_turn_rad: float = 0.0
+    #: Where the arm's inverse kinematics starts for this stage, rad (the arm's joints), or None
+    #: for the arm's own seed: the stack's arm at the stage, so a 7-joint arm takes the same turn
+    #: about its shoulder-wrist line.
+    ik_seed_joints: list[float] | None = None
     randomization: RandomizationCfg = RandomizationCfg()
 
 
@@ -423,6 +429,9 @@ class AssemblyStageEnv(DirectRLEnv):
         )
         self.open_knuckle = arm.knuckle_for(float(grasp.get('width_m', 0.03)) + 0.01)
         self.joint_targets = torch.zeros((n, robot.num_joints), **to)
+        #: The arm's joints its inverse kinematics holds in the null space, rad: the episode's
+        #: start, and its seed while the start is found.
+        self.posture = torch.zeros((n, len(self.arm_ids)), **to)
         self.actions = torch.zeros((n, self.cfg.action_space), **to)
 
     # Kinematics -------------------------------------------------------------------------------
@@ -483,7 +492,8 @@ class AssemblyStageEnv(DirectRLEnv):
 
         One damped least squares step from the command, as the stack's guarded controller steps:
         what the drives give under load (the arm's weight, a push on a part) stays between the
-        command and the arm instead of adding up in the command.
+        command and the arm instead of adding up in the command. In the arm's null space the
+        joints move back toward ``posture``.
 
         Args:
             pos: The TCP's target position, env frame, m.
@@ -514,8 +524,18 @@ class AssemblyStageEnv(DirectRLEnv):
         rot_error = rot_error * (max_turn_rad / rot_norm).clamp(max=1.0)
         error = torch.cat((pos_error, rot_error), dim=-1).unsqueeze(-1)
         J = self.tcp_jacobian()
+        Jt = J.transpose(1, 2)
         damping = 0.05**2 * torch.eye(6, device=self.device).unsqueeze(0)
-        step = J.transpose(1, 2) @ torch.linalg.solve(J @ J.transpose(1, 2) + damping, error)
+        step = Jt @ torch.linalg.solve(J @ Jt + damping, error)
+        # In the arm's null space its joints are held to the posture, as the stack's arm keeps
+        # its shape: a 7-joint arm turns its tool on the wrist instead of drifting about its
+        # shoulder-wrist line. The last joint, which rolls the tool, is left free.
+        null = torch.eye(J.shape[2], device=self.device) - Jt @ torch.linalg.solve(
+            J @ Jt + damping, J
+        )
+        back = math_utils.wrap_to_pi(self.posture - command)
+        back[:, -1] = 0.0
+        step = step + POSTURE_GAIN * null @ back.unsqueeze(-1)
         # No joint's command leads it further than the stack's guarded moves allow before they
         # fault: a blocked turn does not wind up.
         limit = self.cfg.arm.max_lead_rad
@@ -641,12 +661,15 @@ class AssemblyStageEnv(DirectRLEnv):
         )
         # The arm there by inverse kinematics, from its seed, the gripper open.
         joints = self.robot.data.default_joint_pos.torch.clone()
-        joints[:, self.arm_ids] = torch.tensor(cfg.arm.ik_seed_joints, device=self.device)
+        seed = cfg.stage.ik_seed_joints or cfg.arm.ik_seed_joints
+        joints[:, self.arm_ids] = torch.tensor(seed, device=self.device)
         joints[:, self.gripper_ids] = self.open_knuckle * self.gripper_mimic
+        self.posture[:] = joints[:, self.arm_ids]
         self._write_joints(joints)
         for _ in range(60):
             joints[:, self.arm_ids], _ = self.arm_step_toward(tcp_pos, tcp_quat, 0.05, 0.3)
             self._write_joints(joints)
+        self.posture[:] = joints[:, self.arm_ids]
         # The part in the hand where the grasp puts it, off it by the in-hand noise.
         part_in_tcp_quat = math_utils.quat_inv(self.grasp_quat)
         part_in_tcp_pos = -math_utils.quat_apply(part_in_tcp_quat, self.grasp_pos)
