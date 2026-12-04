@@ -135,12 +135,9 @@ def main() -> None:
             for i in np.flatnonzero(success):
                 end = int(finished[i]) + 1
                 path = args.record / f'round{round_index:03d}_env{i:03d}.npz'
-                frames = wrist[:end, i].copy() if wrist is not None else None
-                jobs.append(
-                    writer.submit(
-                        save, path, states[:end, i].copy(), actions[:end, i].copy(), frames
-                    )
-                )
+                # Views, not copies: the round waits for its saves before its buffers are reused.
+                frames = wrist[:end, i] if wrist is not None else None
+                jobs.append(writer.submit(save, path, states[:end, i], actions[:end, i], frames))
             for job in jobs:
                 job.result()
             written += len(jobs)
