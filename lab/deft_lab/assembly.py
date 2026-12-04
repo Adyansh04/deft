@@ -101,8 +101,8 @@ class StageCfg:
     #: The task's directory (holding task.yaml) and the stage's name there.
     task_dir: str = MISSING
     stage: str = MISSING
-    #: The part starts this far back along its approach from its goal, m, plus up to the noise.
-    start_back_m: float = 0.02
+    #: Up to how much further back along its approach the part starts than the stack hands it
+    #: over (its guided insert's start, or a twist's or a screw's approach, in task.yaml), m.
     start_back_noise_m: float = 0.005
     #: The part's start off its approach across it, m, and about it, rad (uniform, each way).
     start_xy_noise_m: float = 0.002
@@ -376,8 +376,21 @@ class AssemblyStageEnv(DirectRLEnv):
         across = torch.cross(self.approach, helper, dim=-1)
         self.across_u = torch.nn.functional.normalize(across, dim=-1)
         self.across_v = torch.cross(self.approach, self.across_u, dim=-1)
+        # The part starts where the stack hands it over: back along its approach from its goal
+        # to its guided insert's start, or for a twist or a screw to its approach.
+        if self.entry.get('motion') == 'insert':
+            self.start_back_m = float(self.entry['guide']['from_m'])
+        else:
+            self.start_back_m = float(self.entry['approach_m'])
         # A twist stage goes on turned back from its goal by the twist, then turns into it.
         self.twist_rad = float(np.radians(self.entry.get('twist_deg', 0.0)))
+        # A screw is a twist of its turns: a right-hand thread runs in turning clockwise seen from
+        # above, so about the approach, which points out of the mate.
+        if screw := self.entry.get('screw'):
+            self.twist_rad = -2.0 * np.pi * float(screw['turns'])
+        #: How far a twisting part may be turned from its goal and count, rad: the twist's last
+        #: tenth, where the stack's twist ends on its stop, or a thread's play (20 degrees).
+        self.twist_tolerance_rad = min(0.1 * abs(self.twist_rad), np.radians(20.0))
         back = torch.full((n,), -self.twist_rad, **to)
         self.entry_quat = math_utils.quat_mul(
             math_utils.quat_from_angle_axis(back, self.approach), self.goal_quat
@@ -522,8 +535,7 @@ class AssemblyStageEnv(DirectRLEnv):
     def seated(self, tolerance_m: float = 0.0015) -> torch.Tensor:
         """Return which environments have the part at its goal: placed, and turned in if it twists.
 
-        A twisting part counts within the last tenth of its twist, where the stack's twist ends on
-        its stop.
+        A twisting part counts within twist_tolerance_rad of its goal's turn.
 
         Args:
             tolerance_m: How far the part may be from its goal's position, m.
@@ -532,7 +544,7 @@ class AssemblyStageEnv(DirectRLEnv):
         if self.twist_rad:
             _, quat = self.part_pose()
             turn_rad = math_utils.quat_error_magnitude(quat, self.goal_quat)
-            seated &= turn_rad < 0.1 * abs(self.twist_rad)
+            seated &= turn_rad < self.twist_tolerance_rad
         return seated
 
     # Resets -----------------------------------------------------------------------------------
@@ -561,7 +573,7 @@ class AssemblyStageEnv(DirectRLEnv):
         # The part's start: back along its approach from its goal, off it a little across and
         # about it.
         rand = lambda: 2.0 * torch.rand((n, 3), device=self.device) - 1.0  # noqa: E731
-        back = cfg.stage.start_back_m + cfg.stage.start_back_noise_m * torch.rand(
+        back = self.start_back_m + cfg.stage.start_back_noise_m * torch.rand(
             (n, 1), device=self.device
         )
         offset = rand() * cfg.stage.start_xy_noise_m
@@ -743,7 +755,10 @@ class StageExpert:
         short_rad = (math_utils.axis_angle_from_quat(to_goal) * env.approach).sum(-1) * np.sign(
             twist
         )
-        rate = torch.where(short_rad > 0.0, self.twist_rad_s * dt, 0.0)
+        # Whole turns are counted on the hand; only the last half turn closes on the part's angle,
+        # which a quaternion knows within one turn.
+        counting = self.turned.abs() < abs(twist) - np.pi
+        rate = torch.where(counting | (short_rad > 0.0), self.twist_rad_s * dt, 0.0)
         turned = (self.turned.abs() + rate).clamp(max=1.25 * abs(twist)) * np.sign(twist)
         self.turned = torch.where(twisting, turned, self.turned)
         want_quat = math_utils.quat_mul(
@@ -775,7 +790,9 @@ class StageExpert:
             inserting & ~progress, self.stall + dt, torch.zeros_like(self.stall)
         )
         seated = env.seated()
-        start_twist = inserting & env.placed() & ~seated
+        # On its mate, or held up on it (a thread's start): the twist takes it in.
+        start_twist = inserting & (env.placed() | (self.stall > 0.3)) & ~seated
+        start_twist &= torch.tensor(bool(twist), device=env.device)
         self.phase = torch.where(start_twist, self.TWIST, self.phase)
         # A twisted part is let go within a degree of its goal, for the fingers' give as they open.
         turned_in = (short_rad.abs() < 0.0175) | (self.turned.abs() >= 1.25 * abs(twist))
