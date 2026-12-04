@@ -614,10 +614,15 @@ class AssemblyStageEnv(DirectRLEnv):
             root_velocity=torch.zeros((n, 6), device=self.device)
         )
         self.part.reset()
-        # Close the fingers on it, the arm held where it is, then let gravity act.
+        # Close the fingers on it, the arm held where it is and the part kept in place as the tray
+        # keeps it on a real pick (a free part is knocked over by the first finger to touch it),
+        # then let gravity act.
         self.joint_targets[:] = joints
         self.joint_targets[:, self.gripper_ids] = cfg.arm.knuckle_closed * self.gripper_mimic
+        still = torch.zeros((n, 6), device=self.device)
         for _ in range(60):
+            self.part.write_root_pose_to_sim_index(root_pose=pose)
+            self.part.write_root_velocity_to_sim_index(root_velocity=still)
             self.robot.set_joint_position_target_index(target=self.joint_targets)
             self.step_physics()
         self.sim.physics_manager.set_gravity(tuple(cfg.sim.gravity))
