@@ -3,11 +3,14 @@
 #include <Eigen/Core>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 #include <kdl/chain.hpp>
 #include <kdl/chaindynparam.hpp>
 #include <kdl/chainjnttojacsolver.hpp>
+#include <kdl/jacobian.hpp>
+#include <kdl/jntarray.hpp>
 
 namespace deft_estimation
 {
@@ -18,16 +21,29 @@ namespace deft_estimation
  * as external, and mapped to a wrench at the tip through the pseudo-inverse of the Jacobian's
  * transpose. Friction and the motors' current-to-torque error stay in the estimate: it suits
  * contact detection and coarse force feedback, not force control.
+ *
+ * @note gravityTorque() and wrench() allocate nothing, so a controller may call them in its
+ * real-time loop; one object serves one thread.
  */
 class WrenchEstimator
 {
 public:
+    /// @brief Most movable joints a chain may have.
+    static constexpr int kMaxJoints = 8;
+
+    /// @brief One value per joint, held without heap memory.
+    using Joints = Eigen::Matrix<double, Eigen::Dynamic, 1, 0, kMaxJoints, 1>;
+
+    /// @brief Force (N) then torque (N m).
+    using Wrench = Eigen::Matrix<double, 6, 1>;
+
     /**
      * @brief Builds the model of the chain from a URDF.
      * @param[in] urdf The robot description.
      * @param[in] base_link First link of the chain; gravity and the wrench are expressed in it.
      * @param[in] tip_link Link at which the wrench is estimated.
-     * @return The estimator, or nothing if the URDF does not parse or holds no such chain.
+     * @return The estimator, or nothing if the URDF does not parse, holds no such chain, or the
+     * chain has more than kMaxJoints movable joints.
      */
     [[nodiscard]] static std::optional<WrenchEstimator> fromUrdf(
         const std::string & urdf, const std::string & base_link, const std::string & tip_link);
@@ -37,27 +53,32 @@ public:
 
     /**
      * @brief Gravity torque per joint at a pose.
-     * @param[in] q Joint positions, rad.
+     * @param[in] q Joint positions, rad, one per joint of the chain.
      * @return Torque per joint, N m.
      */
-    [[nodiscard]] Eigen::VectorXd gravityTorque(const Eigen::VectorXd & q);
+    [[nodiscard]] Joints gravityTorque(std::span<const double> q) noexcept;
 
     /**
      * @brief Estimated external wrench at the tip, in the base frame.
-     * @param[in] q Joint positions, rad.
-     * @param[in] tau Measured joint torques, N m.
-     * @return Force (N) then torque (N m), six values.
+     * @param[in] q Joint positions, rad, one per joint of the chain.
+     * @param[in] tau Measured joint torques, N m, one per joint of the chain.
+     * @return Force (N) then torque (N m).
      */
-    [[nodiscard]] Eigen::Matrix<double, 6, 1> wrench(
-        const Eigen::VectorXd & q, const Eigen::VectorXd & tau);
+    [[nodiscard]] Wrench wrench(std::span<const double> q, std::span<const double> tau) noexcept;
 
 private:
     explicit WrenchEstimator(const KDL::Chain & chain);
+
+    void setPose(std::span<const double> q) noexcept;
 
     // On the heap: KDL's solvers keep a reference to it, which must survive moves of this object.
     std::unique_ptr<KDL::Chain> chain_;
     std::unique_ptr<KDL::ChainDynParam> dynamics_;
     std::unique_ptr<KDL::ChainJntToJacSolver> jacobian_;
+    // Sized once, so the per-call work allocates nothing.
+    KDL::JntArray q_;
+    KDL::JntArray gravity_;
+    KDL::Jacobian jac_;
 };
 
 /**

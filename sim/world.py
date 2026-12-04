@@ -131,13 +131,13 @@ class GroundTruth:
         self.view = None
         self.sim_view = None
 
-    def publish(self, t_s: float, sim_view) -> None:
-        """Publish the poses if a period has passed; a new physics view rebuilds the body view."""
+    def publish(self, t_s: float, sim_view, now: bool = False) -> None:
+        """Publish the poses every period, or now; a new physics view rebuilds the body view."""
         # Stop and Play restart simulation time at 0.
         if t_s < self.last_s:
             self.next_s = 0.0
         self.last_s = t_s
-        if not self.paths or sim_view is None or t_s < self.next_s:
+        if not self.paths or sim_view is None or (t_s < self.next_s and not now):
             return
         if self.sim_view is not sim_view:
             self.view, self.sim_view = sim_view.create_rigid_body_view(self.paths), sim_view
@@ -167,6 +167,45 @@ def _like_view(values: np.ndarray, like):
     return wp.array(values, dtype=dtype, device=like.device)
 
 
+class LookRandomizer:
+    """Gives the light and the moving parts a new look at each reset, for learning from a camera.
+
+    Args:
+        stage: The stage, with the dome light at /World/DomeLight.
+        part_paths: The moving parts' prim paths: each part's surface shaders take one colour.
+        cfg: sim.yaml's world ``look_randomization``: ``light_intensity`` (low, high),
+            ``light_color_variation`` (how far each channel strays below white) and
+            ``part_colour`` (low, high), each channel drawn uniformly.
+        seed: Seed of the draws; None draws a fresh one.
+    """
+
+    def __init__(
+        self, stage: Usd.Stage, part_paths: list[str], cfg: dict, seed: int | None = None
+    ) -> None:
+        self.light = UsdLux.DomeLight(stage.GetPrimAtPath('/World/DomeLight'))
+        self.light.CreateColorAttr()
+        self.colours = []
+        for path in part_paths:
+            shaders = (UsdShade.Shader(p) for p in Usd.PrimRange(stage.GetPrimAtPath(path)))
+            self.colours.append(
+                [s.GetInput('diffuseColor') for s in shaders if s and s.GetInput('diffuseColor')]
+            )
+        self.intensity = tuple(float(v) for v in cfg['light_intensity'])
+        self.variation = float(cfg['light_color_variation'])
+        self.part_colour = tuple(float(v) for v in cfg['part_colour'])
+        self.rng = np.random.default_rng(seed)
+
+    def randomize(self) -> None:
+        """Draw a new light and new part colours (in the simulation loop's thread)."""
+        self.light.GetIntensityAttr().Set(float(self.rng.uniform(*self.intensity)))
+        tint = 1.0 - self.rng.uniform(0.0, self.variation, 3)
+        self.light.GetColorAttr().Set(Gf.Vec3f(*tint.tolist()))
+        for inputs in self.colours:
+            colour = Gf.Vec3f(*self.rng.uniform(*self.part_colour, 3).tolist())
+            for colour_input in inputs:
+                colour_input.Set(colour)
+
+
 class TaskReset:
     """Puts a task's moving parts back where a state has them, on ``sim/reset_task``.
 
@@ -181,6 +220,7 @@ class TaskReset:
         fixed_starts: Other bodies a reset puts back where they start, whatever the state: each
             prim path and its world pose (a cable's segments).
         timeout_s: How long the service waits for the loop, in wall seconds.
+        look: Draws a new look at each reset, or None to keep the scene's.
     """
 
     def __init__(
@@ -190,8 +230,10 @@ class TaskReset:
         bodies: dict[str, str],
         fixed_starts: dict[str, np.ndarray] | None = None,
         timeout_s: float = 5.0,
+        look: LookRandomizer | None = None,
     ) -> None:
         self.spec = spec
+        self.look = look
         self.names = list(bodies)
         self.paths = [bodies[name] for name in self.names] + list(fixed_starts or {})
         # As the physics views take them: x, y, z, qx, qy, qz, qw.
@@ -232,14 +274,14 @@ class TaskReset:
         )
         return response
 
-    def apply(self, sim_view) -> None:
-        """Set the parts where a pending reset puts them, at rest (simulation loop)."""
+    def apply(self, sim_view) -> bool:
+        """Set the parts where a pending reset puts them, at rest; return whether it did (loop)."""
         if sim_view is None:
-            return
+            return False
         with self.lock:
             poses, self.pending = self.pending, None
         if poses is None:
-            return
+            return False
         if self.sim_view is not sim_view:
             self.view, self.sim_view = sim_view.create_rigid_body_view(self.paths), sim_view
         like = self.view.get_transforms()
@@ -248,4 +290,7 @@ class TaskReset:
         self.view.set_velocities(
             _like_view(np.zeros((len(self.paths), 6), dtype=np.float32), like), indices
         )
+        if self.look is not None:
+            self.look.randomize()
         self.applied.set()
+        return True

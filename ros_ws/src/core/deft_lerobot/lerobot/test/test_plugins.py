@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import zmq
 from lerobot_robot_deft import DeftRos, DeftRosConfig
-from lerobot_robot_deft.deft_ros import JOINTS
+from lerobot_robot_deft.deft_ros import JOINTS, TurnCounter, wrapped
 from lerobot_teleoperator_deft import DeftStack, DeftStackConfig
 
 # The profile's joints and the gripper (conftest.py: deft_robot's test robot).
@@ -185,3 +185,33 @@ def test_robot_times_out_without_a_bridge():
     robot = DeftRos(DeftRosConfig(endpoint='tcp://127.0.0.1:1', timeout_s=0.2))
     with pytest.raises(TimeoutError):
         robot.connect()
+
+
+def test_a_wrapping_joint_reads_on_as_it_turns():
+    turned = np.linspace(-3.0, 3.0 + 4.0 * np.pi, 60)
+    counter = TurnCounter(1)
+    read = [counter.track(np.array([angle]))[0] for angle in wrapped(turned)]
+    np.testing.assert_allclose(read, turned, atol=1e-9)
+    # Counted afresh, the next reading is taken as it is.
+    counter.reset()
+    assert counter.track(wrapped(turned[-1:]))[0] == pytest.approx(wrapped(turned[-1:])[0])
+
+
+def test_a_missing_reading_keeps_the_count():
+    counter = TurnCounter(1)
+    counter.track(np.array([3.1]))
+    assert np.isnan(counter.track(np.array([np.nan]))[0])
+    assert counter.track(np.array([-3.1]))[0] == pytest.approx(-3.1 + 2.0 * np.pi)
+
+
+def test_robot_records_commands_and_sends_targets_on_the_readings_turns(bridge):
+    robot = robot_for(bridge)
+    robot.get_observation()
+    np.testing.assert_allclose(robot.commanded, COMMANDED)
+    # A turn counted on the first joint: a target there goes back by that turn.
+    robot._turns.offset[0] = 2.0 * np.pi
+    action = {f'{joint}.pos': float(v) for joint, v in zip(JOINTS, COMMANDED, strict=True)}
+    robot.send_action(action)
+    robot.disconnect()
+    sent = np.frombuffer(next(r for r in bridge.requests if r[0] == b'act')[1], dtype='<f8')
+    np.testing.assert_allclose(sent, COMMANDED - np.r_[2.0 * np.pi, np.zeros(len(JOINTS) - 1)])

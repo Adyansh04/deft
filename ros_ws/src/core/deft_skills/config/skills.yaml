@@ -15,6 +15,7 @@
       service_wait_s: 3.0
 
     gripper:
+      # Longest wait for the fingers to stop, seconds on the robot's clock (README, Run).
       timeout_s: 15.0
       # Fingers stopped closer than this between the pads hold nothing, metres.
       held_min_width_m: 0.004
@@ -22,6 +23,16 @@
       width_tolerance_m: 0.02
       # The held object's collision box grows by this much in each dimension, metres.
       held_padding_m: 0.005
+
+    # Guarded moves (deft_controllers' guarded motion controller). The robot's overlay names the
+    # controller and the frame its lines are in; no controller: the robot has none, and a guided
+    # insert pushes by position.
+    guarded:
+      controller: ""
+      base_frame: ""
+      # The controller MoveIt moves the arm with, which the guarded one takes the arm over from.
+      trajectory_controller: "arm_controller"
+      controller_manager: "/controller_manager"
 
     camera:
       # The camera the skills look through, by its name in the profile; empty: the robot's only one.
@@ -115,6 +126,10 @@
       # moves onto the mate (0.1: 10 mm/s) and of the screw's and twist's turns (0.6: 0.3 rad/s).
       insert_velocity_scale: 0.1
       turn_velocity_scale: 0.6
+      # With guarded moves, a guided insert's moves onto the mate stop once the part presses along
+      # them with more than this, N, and go at this speed, m/s.
+      insert_force_n: 10.0
+      insert_speed_m_s: 0.01
       # The largest turn of one straight move of a twist: Pilz turns the shorter way, so under half
       # a turn.
       max_turn_step_deg: 90.0

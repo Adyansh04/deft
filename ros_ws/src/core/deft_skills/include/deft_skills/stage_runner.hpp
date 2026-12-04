@@ -11,6 +11,7 @@
 #include <Eigen/Geometry>
 #include <deft_msgs/srv/allow_contacts.hpp>
 #include <deft_msgs/srv/attach_part.hpp>
+#include <deft_robot/gripper_model.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 #include "deft_skills/arm_motion.hpp"
@@ -37,14 +38,15 @@ struct StageSettings
     std::vector<std::string> touch_links;
 
     /**
-     * @brief Each finger's travel when closed, and the effort it closes with (the gripper
-     * controller's units).
+     * @brief The gripper's joint against the opening between its pads (the robot's profile), and
+     * the effort it closes with (the gripper controller's units). Stages give each finger's
+     * opening from closed in metres; the model turns it into the joint.
      */
-    double closed_m{0.0};
+    deft_robot::GripperModel gripper{{0.0, 1.0}, {0.0, 1.0}};
     double effort{1.0};
 
     /**
-     * @brief A finger that stops at or below this travel holds nothing, metres.
+     * @brief A finger that stops at or below this opening from closed holds nothing, metres.
      */
     double held_min_m{0.002};
 
@@ -66,6 +68,15 @@ struct StageSettings
      */
     double insert_velocity_scale{0.1};
     double turn_velocity_scale{0.6};
+
+    /**
+     * @brief Guarded moves: whether the robot has them. A guided insert's moves onto the mate
+     * then stop once the part presses along them with more than `insert_force_n` (N), at
+     * `insert_speed_m_s` (m/s); without them it pushes by position.
+     */
+    bool guarded{false};
+    double insert_force_n{10.0};
+    double insert_speed_m_s{0.01};
 
     /**
      * @brief The largest turn of one straight move of a twist, radians.
@@ -115,11 +126,13 @@ struct StageSettings
  * there), grasps it with the grasp of its symmetry that the arm reaches at the part and above its
  * mate (a screw may start up to a turn higher up its thread for that) and lifts it. It then looks
  * where the part sits in the fingers (in the scene, let go of for a moment) and brings it, not
- * the grasp, above its mate and down onto it in a straight line. A screw then turns the part in straight moves of
- * `screw_step_rad` from where MoveIt's scene sees it, pressed a little below the height its thread
- * gives it, so the thread sets the descent, until it is seated; whenever the wrist nears its limit
- * the fingers let go, the wrist turns back half a turn and the fingers take the part again at
- * the grasp's height on it. A twist turns the part in place in moves of at most
+ * the grasp, above its mate and down onto it in a straight line. A screw then runs on a robot
+ * with a guarded motion controller as a compliant screw (ArmMotion::screw()) from its guide's
+ * alignment out of contact; without one, it turns the part in straight moves of `screw_step_rad`
+ * from where MoveIt's scene sees it, pressed a little below the height its thread gives it, so
+ * the thread sets the descent, until it is seated, and whenever the wrist nears its limit the
+ * fingers let go, the wrist turns back half a turn and the fingers take the part again at the
+ * grasp's height on it. A twist turns the part in place in moves of at most
  * `max_turn_step_rad`. An insert with a guide (InsertGuide) goes its last millimetres in moves from
  * where the scene sees the part, searching round the axis where it sticks. The
  * fingers let go, the arm rises and the part's pose is checked against its goal. The fingers may
@@ -236,6 +249,23 @@ private:
         const Eigen::Isometry3d & grasp,
         double from,
         double to) const;
+    // Twists the part home from short of its seat through the guarded motion controller, pressed
+    // on; `start` is where the twist starts, `held` the TCP on the part.
+    [[nodiscard]] Status twistCompliant(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & start,
+        const Eigen::Isometry3d & held) const;
+    // Screws the part from where it is through the guarded motion controller; `start` is where
+    // the part's screw starts, `held` the TCP on the part, `from` its share of the turns to the
+    // seat.
+    [[nodiscard]] Status screwCompliant(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & start,
+        const Eigen::Isometry3d & held,
+        double from,
+        const Phase & phase) const;
     [[nodiscard]] Status screw(
         ArmMotion & motion,
         const Stage & stage,
@@ -258,12 +288,14 @@ private:
     // The part as the scene now has it, once settled, in a frame.
     [[nodiscard]] std::expected<Eigen::Isometry3d, std::string> seen(
         const Stage & stage, const Eigen::Isometry3d & frame) const;
-    // How a guided insert aims: the TCP's pose on the part, and the offset across the axis, in
-    // the goal's frame, that the arm's moves are given to land the part where it is meant to be.
+    // How a guided insert aims: the TCP's pose on the part, the offset across the axis, in the
+    // goal's frame, that the arm's moves are given to land the part where it is meant to be, and
+    // the turn about the axis the search is trying.
     struct Aim
     {
         Eigen::Isometry3d held;
         Eigen::Vector3d correction{Eigen::Vector3d::Zero()};
+        double turn_rad{0.0};
     };
     // Aligns a guided insert's part out of contact (on `off`), adding each miss to the aim.
     [[nodiscard]] std::expected<Aim, std::string> alignGuided(
@@ -274,7 +306,7 @@ private:
         const Eigen::Vector3d & off,
         Aim aim) const;
     // Moves the held part to `left_m` from its goal along the axis and `off` across it, turned
-    // onto the goal of its symmetry nearest how it sits.
+    // onto the goal of its symmetry nearest how it sits and then `turn_rad` about the axis.
     [[nodiscard]] Status moveGuided(
         ArmMotion & motion,
         const Stage & stage,
@@ -282,7 +314,16 @@ private:
         const Eigen::Isometry3d & in_goal,
         double left_m,
         const Eigen::Vector3d & off,
-        const Eigen::Isometry3d & held) const;
+        const Eigen::Isometry3d & held,
+        double turn_rad) const;
+    // Pushes the held part `distance_m` further onto its mate along the axis by a guarded move,
+    // stopping on force; `keep_tare` keeps the descent's first tare, taken out of contact.
+    [[nodiscard]] Status pushGuided(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & goal,
+        double distance_m,
+        bool keep_tare) const;
     [[nodiscard]] Status guided(
         ArmMotion & motion,
         const Stage & stage,
@@ -290,7 +331,8 @@ private:
         const Eigen::Isometry3d & mate,
         const Eigen::Isometry3d & lifted,
         const Cancelled & cancelled) const;
-    [[nodiscard]] Status close(ArmMotion & motion) const;
+    // Closes the fingers on the stage's part and squeezes it.
+    [[nodiscard]] Status close(ArmMotion & motion, const Stage & stage) const;
     [[nodiscard]] Status allow(const Pairs & pairs, bool allowed) const;
     [[nodiscard]] Status attach(const std::string & part, bool attach) const;
 
@@ -298,6 +340,8 @@ private:
     std::vector<Stage> stages_;
     StageSettings settings_;
     rclcpp::Logger logger_;
+    // The robot's: settle times count on it, the simulator's in simulation.
+    rclcpp::Clock::SharedPtr clock_;
     rclcpp::Client<deft_msgs::srv::AttachPart>::SharedPtr attach_client_;
     rclcpp::Client<deft_msgs::srv::AllowContacts>::SharedPtr allow_client_;
 };

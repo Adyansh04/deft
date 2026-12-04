@@ -1,8 +1,8 @@
 # deft_msgs
 
 The stack's own interfaces: perception, the pick and place skills, the contact tasks' planning
-scene and the behaviour tree executor. Poses are in the planning frame (`world`, the robot's base at the table top) unless a
-field says otherwise.
+scene, guarded moves and the behaviour tree executor. Poses are in the planning frame (`world`,
+the robot's base at the table top) unless a field says otherwise.
 
 ## Messages
 
@@ -14,6 +14,7 @@ field says otherwise.
 | `BlackboardEntry` | One entry of a behaviour tree's blackboard |
 | `TreeNodeStatus` | One node of the running tree and its status |
 | `TreeStatus` | The executor's state: the tree, its nodes' statuses and its blackboard |
+| `GuardCondition` | A condition that stops a guarded move: a force or torque above or below a threshold |
 
 ## Services
 
@@ -37,6 +38,8 @@ field says otherwise.
 | `PlaceObject` | `deft_skills` | Puts the held object on a free spot or at a target |
 | `RunStage` | `deft_skills` | Runs one stage of a contact task: grasps its part and screws, twists or inserts it home |
 | `RunTree` | `deft_bt` | Runs one behaviour tree to its end |
+| `GuardedMove` | `deft_controllers` (guarded motion controller) | Moves the tool in a straight line until a force condition holds, then holds it |
+| `ScrewMove` | `deft_controllers` (guarded motion controller) | Screws the held part along a thread with the arm compliant: finds the thread's start, runs down, seats or backs off a jam |
 
 Each file's comments give the fields' units and meanings.
 

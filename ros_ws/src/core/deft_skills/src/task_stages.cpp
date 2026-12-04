@@ -106,6 +106,7 @@ Stage parseStage(const YAML::Node & node, const YAML::Node & scene, const std::s
     const auto grasp = require(node, "grasp", where);
     stage.grasp = pose(grasp, where + ".grasp");
     stage.opening_m = positive(grasp, "opening_m", where + ".grasp");
+    stage.width_m = grasp["width_m"] ? positive(grasp, "width_m", where + ".grasp") : 0.0;
     stage.symmetry = grasp["symmetry"] ? grasp["symmetry"].as<int>() : 1;
     if (stage.symmetry != 1 && stage.symmetry != 2)
     {
@@ -144,9 +145,9 @@ Stage parseStage(const YAML::Node & node, const YAML::Node & scene, const std::s
     }
     if (const auto guide = node["guide"])
     {
-        if (stage.motion != StageMotion::kInsert)
+        if (stage.motion == StageMotion::kTwist)
         {
-            throw std::invalid_argument(std::format("{}.guide is for an insert", where));
+            throw std::invalid_argument(std::format("{}.guide is for an insert or a screw", where));
         }
         const auto at = where + ".guide";
         stage.guide = InsertGuide{
@@ -156,6 +157,7 @@ Stage parseStage(const YAML::Node & node, const YAML::Node & scene, const std::s
             .align_m = positive(guide, "align_m", at),
             .align_rad = positive(guide, "align_deg", at) * kDegToRad,
             .spiral_m = positive(guide, "spiral_m", at),
+            .turn_rad = guide["turn_deg"] ? positive(guide, "turn_deg", at) * kDegToRad : 0.0,
             .tries = static_cast<int>(positive(guide, "tries", at)),
         };
     }
@@ -246,7 +248,10 @@ Eigen::Isometry3d screwStep(
     const double drop_m = stage.pitch_m * step_rad / (2.0 * std::numbers::pi);
     Eigen::Isometry3d out = Eigen::Isometry3d::Identity();
     out.translate(
-        Eigen::Vector3d(0.0, 0.0, std::max(0.0, on_seat.translation().z() - drop_m) - preload_m));
+        Eigen::Vector3d(
+            on_seat.translation().x(),
+            on_seat.translation().y(),
+            std::max(0.0, on_seat.translation().z() - drop_m) - preload_m));
     out.rotate(on_seat.rotation());
     out.rotate(
         Eigen::AngleAxisd(std::copysign(step_rad, stageTurn(stage)), Eigen::Vector3d::UnitZ()));
@@ -262,6 +267,12 @@ Eigen::Vector3d searchOffset(const Stage & stage, const InsertGuide & guide, int
     const double angle_rad = attempt * kGoldenAngleRad;
     const double radius_m = guide.spiral_m * std::sqrt(static_cast<double>(attempt) / guide.tries);
     return radius_m * ((std::cos(angle_rad) * across_u) + (std::sin(angle_rad) * across_v));
+}
+
+double searchTurn(const InsertGuide & guide, int attempt)
+{
+    const int steps = (attempt + 1) / 2;
+    return (attempt % 2 == 1 ? steps : -steps) * guide.turn_rad;
 }
 
 std::vector<Eigen::Isometry3d> stageGrasps(const Stage & stage)

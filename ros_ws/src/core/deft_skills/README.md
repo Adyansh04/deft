@@ -20,6 +20,10 @@ the stack). `robot:=<prefix>` (required) picks the robot: its `<prefix>_descript
 `<prefix>_moveit_config` and `<prefix>_bringup` packages supply MoveIt's description and both
 robot files below, as `robot:=kinova_gen3` does for the Kinova Gen3.
 
+Waits for the arm, the gripper, the camera and settling parts count on the node's clock: the
+simulator's with `use_sim_time:=true`, which runs as slow as a twentieth of real time while parts
+touch. A clock that stands still for 10 s of wall time (a stopped simulator) ends every such wait.
+
 ## Interfaces
 
 | Name | Type | What it does |
@@ -97,7 +101,10 @@ then:
 - `insert`: lets go where the goal is. With a `guide` (`tasks/README.md`) the part is first
   aligned out of contact from where the scene sees it, then goes its last millimetres in moves
   pressed a little further; where a move gains no depth it backs out, aligns again and comes in at
-  the next point of a spiral round the axis.
+  the next point of a spiral round the axis. On a robot with guarded moves (its overlay names
+  `guarded.controller`) those moves are guarded: each stops once the part presses along it with
+  more than `task.insert_force_n`, at `task.insert_speed_m_s`, and the descent's later moves keep
+  its first tare, taken out of contact, so the threshold bounds the whole force on the part.
 - `screw`: turns the part `task.screw_step_deg` a move from where the scene sees it, pressed
   `task.screw_preload_m` below the height its thread gives it, so the thread sets how far it goes
   down, until it is within `task.screw_seated_m` of its seat. When `joint6` comes within
@@ -154,9 +161,14 @@ The ones to know:
 - `pick.*`, `place.*`: approach and lift heights (overlay), and `place.max_reach_m`, beyond which
   the arm cannot come down from above (with the robot's gripper straight down it reaches 0.08 to
   0.12 m above the top within 0.33 m of its base).
-- `task.*`: the contact task (`task.file`), the speeds of its insertions and turns, the wrist's
-  margin before a screw regrasps, and how far a stage's part may end from its goal. A task's
-  `opening_m` and `task.held_min_m`, `task.squeeze_m` are still in the gripper joint's unit.
+- `guarded.*` (overlay): the guarded motion controller (`deft_controllers`) and the frame its
+  lines are in, and the trajectory controller it takes the arm over from. `ArmMotion` switches the
+  arm to it for a guarded move and back before the next MoveIt move.
+- `task.*`: the contact task (`task.file`), the speeds of its insertions and turns, the force that
+  stops a guarded insert, the wrist's margin before a screw regrasps, and how far a stage's part
+  may end from its goal. A task's `opening_m` and `task.held_min_m`, `task.squeeze_m` are each
+  finger's opening from closed, in metres; the profile's opening table turns them into the
+  gripper joint.
 
 ## Tests
 
