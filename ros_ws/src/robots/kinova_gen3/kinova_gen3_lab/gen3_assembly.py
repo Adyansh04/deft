@@ -127,34 +127,64 @@ GEN3_WRIST_CAMERA = TiledCameraCfg(
 )
 
 
+#: The stack's arm where it hands each stage's part over (the carry's end), rad, measured from its
+#: recordings (Adyansh/gen3-gearbox-<stage>, 4 Dec 2026; the nut's joint 7 within a turn): the
+#: lab's inverse kinematics starts there and keeps that shape, as the stack's arm does.
+STACK_HANDOVER_JOINTS = {
+    'shaft': [-0.130, 0.701, -0.367, 1.734, 0.320, 0.788, -0.644],
+    'gear_a': [-0.400, 0.664, 0.004, 1.717, -0.012, 0.765, -1.975],
+    'gear_b': [-0.338, 0.734, -0.027, 1.576, 0.019, 0.841, -1.805],
+    'nut': [-0.863, 0.917, 0.929, 1.614, -0.821, 1.052, 1.634],
+    'cap': [-0.362, 0.616, -0.019, 1.728, 0.000, 0.823, -1.918],
+    'slider': [-0.013, 0.938, -0.360, 1.296, 0.335, 0.998, -0.426],
+}
+
+
 @configclass
 class Gen3GearboxShaftCfg(AssemblyStageEnvCfg):
     """The shaft into the base's hex socket."""
 
     arm = GEN3_ARM
     camera = GEN3_WRIST_CAMERA
-    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='shaft')
+    stage = StageCfg(
+        task_dir=str(ROOT / 'tasks' / 'gearbox'),
+        stage='shaft',
+        ik_seed_joints=STACK_HANDOVER_JOINTS['shaft'],
+    )
 
 
 @configclass
 class Gen3GearboxGearACfg(Gen3GearboxShaftCfg):
     """Gear A onto the shaft's journal, its keyed bore over the lugs."""
 
-    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='gear_a')
+    stage = StageCfg(
+        task_dir=str(ROOT / 'tasks' / 'gearbox'),
+        stage='gear_a',
+        ik_seed_joints=STACK_HANDOVER_JOINTS['gear_a'],
+    )
 
 
 @configclass
 class Gen3GearboxGearBCfg(Gen3GearboxShaftCfg):
     """Gear B onto the post, turned back and forth to find gear A's teeth."""
 
-    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='gear_b', search_turn_rad=0.13)
+    stage = StageCfg(
+        task_dir=str(ROOT / 'tasks' / 'gearbox'),
+        stage='gear_b',
+        ik_seed_joints=STACK_HANDOVER_JOINTS['gear_b'],
+        search_turn_rad=0.13,
+    )
 
 
 @configclass
 class Gen3GearboxNutCfg(Gen3GearboxShaftCfg):
     """The nut onto the threaded post, screwed down its 3.75 turns to gear B's hub."""
 
-    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='nut')
+    stage = StageCfg(
+        task_dir=str(ROOT / 'tasks' / 'gearbox'),
+        stage='nut',
+        ik_seed_joints=STACK_HANDOVER_JOINTS['nut'],
+    )
     # 3.75 turns at the expert's 0.5 rad/s take some 47 s.
     episode_length_s = 70.0
 
@@ -163,14 +193,22 @@ class Gen3GearboxNutCfg(Gen3GearboxShaftCfg):
 class Gen3GearboxCapCfg(Gen3GearboxShaftCfg):
     """The cap onto gear A's hub, then turned 45 degrees to lock on the shaft."""
 
-    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='cap')
+    stage = StageCfg(
+        task_dir=str(ROOT / 'tasks' / 'gearbox'),
+        stage='cap',
+        ik_seed_joints=STACK_HANDOVER_JOINTS['cap'],
+    )
 
 
 @configclass
 class Gen3GearboxSliderCfg(Gen3GearboxShaftCfg):
     """The cover into the base's dovetail rail, from the stack's handover 85 mm out, to its stop."""
 
-    stage = StageCfg(task_dir=str(ROOT / 'tasks' / 'gearbox'), stage='slider')
+    stage = StageCfg(
+        task_dir=str(ROOT / 'tasks' / 'gearbox'),
+        stage='slider',
+        ik_seed_joints=STACK_HANDOVER_JOINTS['slider'],
+    )
     # The cover slides some 80 mm along the rail against its friction, at about 4 mm/s.
     episode_length_s = 40.0
 
