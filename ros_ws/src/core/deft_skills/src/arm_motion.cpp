@@ -9,6 +9,7 @@
 #include <format>
 #include <future>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -18,6 +19,7 @@
 
 #include "deft_skills/robot_clock.hpp"
 #include "deft_skills/srdf_states.hpp"
+#include "deft_skills/trajectory_turns.hpp"
 
 #include <moveit/robot_state/conversions.hpp>
 #include <moveit/robot_state/robot_state.hpp>
@@ -69,6 +71,23 @@ ArmMotion::ArmMotion(const rclcpp::Node::SharedPtr & node, MotionSettings settin
         node_, "/execute_trajectory");
     gripper_client_ = rclcpp_action::create_client<control_msgs::action::ParallelGripperCommand>(
         node_, settings_.gripper_action);
+    commanded_sub_ = node_->create_subscription<control_msgs::msg::JointTrajectoryControllerState>(
+        "/" + settings_.trajectory_controller + "/controller_state",
+        rclcpp::SensorDataQoS(),
+        [this](const control_msgs::msg::JointTrajectoryControllerState & msg) {
+            const auto & sent = msg.output.positions.size() == msg.joint_names.size()
+                                    ? msg.output.positions
+                                    : msg.reference.positions;
+            if (sent.size() != msg.joint_names.size())
+            {
+                return;
+            }
+            const std::scoped_lock lock(commanded_mutex_);
+            for (std::size_t i = 0; i < sent.size(); ++i)
+            {
+                commanded_rad_[msg.joint_names[i]] = sent[i];
+            }
+        });
     if (!settings_.guarded_controller.empty())
     {
         switch_client_ = node_->create_client<controller_manager_msgs::srv::SwitchController>(
@@ -139,6 +158,20 @@ std::expected<void, std::string> ArmMotion::planAndRun(const char * what)
         points.empty() ? 0.0 : rclcpp::Duration(points.back().time_from_start).seconds();
     moveit_msgs::action::ExecuteTrajectory::Goal goal;
     goal.trajectory = plan.trajectory;
+    std::map<std::string, double> continuous_rad;
+    {
+        const std::scoped_lock lock(commanded_mutex_);
+        for (const auto & joint : goal.trajectory.joint_trajectory.joint_names)
+        {
+            const auto limits = jointLimits(joint);
+            const auto command = commanded_rad_.find(joint);
+            if (limits && std::isinf(limits->first) && command != commanded_rad_.end())
+            {
+                continuous_rad.emplace(joint, command->second);
+            }
+        }
+    }
+    putOnCommandedTurns(goal.trajectory.joint_trajectory, continuous_rad);
     const auto ran = runGoal(*execute_client_, goal, planned_s);
     if (!ran)
     {
@@ -399,6 +432,10 @@ std::expected<void, std::string> ArmMotion::useController(Controller wanted)
             std::format("the controller manager did not hand the arm to {}", incoming));
     }
     active_ = wanted;
+    // A trajectory controller starts again holding the joints' readings: what it commanded
+    // before is no longer its command.
+    const std::scoped_lock lock(commanded_mutex_);
+    commanded_rad_.clear();
     return {};
 }
 

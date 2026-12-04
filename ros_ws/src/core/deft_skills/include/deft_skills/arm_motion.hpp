@@ -6,12 +6,14 @@
 #include <expected>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
 
 #include <Eigen/Geometry>
 #include <control_msgs/action/parallel_gripper_command.hpp>
+#include <control_msgs/msg/joint_trajectory_controller_state.hpp>
 #include <controller_manager_msgs/srv/switch_controller.hpp>
 #include <deft_msgs/action/guarded_move.hpp>
 #include <deft_msgs/action/screw_move.hpp>
@@ -297,6 +299,12 @@ private:
     rclcpp::Client<controller_manager_msgs::srv::SwitchController>::SharedPtr switch_client_;
     rclcpp_action::Client<deft_msgs::action::GuardedMove>::SharedPtr guarded_client_;
     rclcpp_action::Client<deft_msgs::action::ScrewMove>::SharedPtr screw_client_;
+    // What the trajectory controller sends the joints, rad by joint name: a plan for a continuous
+    // joint is put on the turn it commands. Guarded by commanded_mutex_.
+    rclcpp::Subscription<control_msgs::msg::JointTrajectoryControllerState>::SharedPtr
+        commanded_sub_;
+    std::mutex commanded_mutex_;
+    std::map<std::string, double> commanded_rad_;
     // The bringup starts the trajectory controller; only this object switches it.
     Controller active_{Controller::kTrajectory};
     std::atomic<bool> stopped_{false};

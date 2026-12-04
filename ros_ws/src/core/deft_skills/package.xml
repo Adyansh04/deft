@@ -32,6 +32,7 @@
   <depend>tf2_msgs</depend>
   <depend>tf2_ros</depend>
   <depend>tinyxml2</depend>
+  <depend>trajectory_msgs</depend>
   <depend>visualization_msgs</depend>
   <depend>yaml-cpp</depend>
 

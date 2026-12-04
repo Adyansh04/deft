@@ -58,6 +58,7 @@ find_package(geometric_shapes REQUIRED)
 find_package(moveit_core REQUIRED)
 find_package(tf2_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(trajectory_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 
 # A plugin loaded by the component container or the generated executable: nothing links it.
@@ -88,6 +89,7 @@ target_link_libraries(skills_component PRIVATE
   ${deft_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
   ${std_msgs_TARGETS}
+  ${trajectory_msgs_TARGETS}
   ${visualization_msgs_TARGETS}
   ${shape_msgs_TARGETS}
 )
@@ -145,6 +147,10 @@ if(BUILD_TESTING)
   target_include_directories(test_robot_clock PRIVATE include)
   target_link_libraries(test_robot_clock rclcpp::rclcpp)
   deft_target_defaults(test_robot_clock)
+  ament_add_gtest(test_trajectory_turns test/test_trajectory_turns.cpp)
+  target_include_directories(test_trajectory_turns PRIVATE include)
+  target_link_libraries(test_trajectory_turns ${trajectory_msgs_TARGETS})
+  deft_target_defaults(test_trajectory_turns)
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
