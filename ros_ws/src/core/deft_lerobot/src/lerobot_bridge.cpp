@@ -184,7 +184,13 @@ private:
 
     void onControllerState(const control_msgs::msg::JointTrajectoryControllerState & msg)
     {
-        if (msg.reference.positions.size() != msg.joint_names.size())
+        // What the controller sends the joints: its output where it gives one. The trajectory
+        // controller's reference is the trajectory's point, which a continuous joint's command can
+        // be a whole turn away from.
+        const auto & sent = msg.output.positions.size() == msg.joint_names.size()
+                                ? msg.output.positions
+                                : msg.reference.positions;
+        if (sent.size() != msg.joint_names.size())
         {
             return;
         }
@@ -195,7 +201,7 @@ private:
             if (joint != arm_joints_.end())
             {
                 commanded_[static_cast<std::size_t>(std::distance(arm_joints_.begin(), joint))] =
-                    msg.reference.positions[i];
+                    sent[i];
             }
         }
     }

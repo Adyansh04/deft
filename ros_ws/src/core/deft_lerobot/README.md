@@ -114,7 +114,7 @@ it there. `deft_lerobot.py train` hands over to LeRobot's `lerobot-train`, and
 | Topic, service or action | Type | Direction |
 |---|---|---|
 | `/joint_states` | `sensor_msgs/JointState` | In |
-| `/arm_controller/controller_state` | `control_msgs/JointTrajectoryControllerState` | In: the commanded positions |
+| `/arm_controller/controller_state` | `control_msgs/JointTrajectoryControllerState` | In: the commanded positions (its `output`, what the joints are sent) |
 | `/<guarded_controller>/controller_state` | `control_msgs/JointTrajectoryControllerState` | In: the commanded positions while that controller drives the arm |
 | `/wrist_camera/color/image_raw` | `sensor_msgs/Image` (rgb8 or bgr8) | In |
 | `/servo_node/delta_joint_cmds` | `control_msgs/JointJog` | Out, at 100 Hz while targets come |
