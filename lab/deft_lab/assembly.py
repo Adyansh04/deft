@@ -708,6 +708,7 @@ class StageExpert:
             part_pos, part_quat, *self.env.tcp_pose()
         )
         self.depth = ((part_pos - self.env.goal_pos) * self.env.approach).sum(-1)
+        self.start_depth = self.depth.clone()
 
     def act(self) -> torch.Tensor:
         """Return every environment's action: arm joint targets and the knuckle target."""
@@ -732,9 +733,15 @@ class StageExpert:
         # Down the approach, never further than the lead past where the free arm would hold the
         # part, and pressing at most a millimetre past its seat.
         reach = height + self.sag - self.lead_m
+        # The depth the arm has been following, against which the part's progress is judged.
+        given = self.depth
         self.depth = torch.where(
             inserting | twisting,
-            torch.maximum(self.depth - self.speed_m_s * dt, reach).clamp(min=-0.001),
+            # Never back past where it started: a part that tilts or slips up in the fingers would
+            # otherwise draw the command up after it, without end.
+            torch.maximum(self.depth - self.speed_m_s * dt, reach)
+            .clamp(-0.001, None)
+            .minimum(self.start_depth),
             self.depth,
         )
         nominal = env.goal_pos + env.approach * self.depth.unsqueeze(-1)
@@ -790,7 +797,7 @@ class StageExpert:
         sag = ((command_pos - tcp_pos) * env.approach).sum(-1)
         self.sag = torch.where(aligned, sag, self.sag)
         self.phase = torch.where(aligned, self.INSERT, self.phase)
-        progress = height < self.depth - self.sag + self.lead_m * 0.5
+        progress = height < given - self.sag + self.lead_m * 0.5
         self.stall = torch.where(
             inserting & ~progress, self.stall + dt, torch.zeros_like(self.stall)
         )
