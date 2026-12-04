@@ -62,6 +62,9 @@ class ArmCfg:
     ik_seed_joints: list[float] = MISSING
     #: The gripper's pad links (regular expressions), for their friction.
     pad_bodies: list[str] = MISSING
+    #: How far a joint's command may lead the joint, rad: the stack's guarded moves fault beyond
+    #: it (the guarded controller's max_tracking_error_rad).
+    max_lead_rad: float = 0.1
 
     def knuckle_for(self, width_m: float) -> float:
         """Return the knuckle angle that opens the pads ``width_m`` apart, rad."""
@@ -477,7 +480,11 @@ class AssemblyStageEnv(DirectRLEnv):
         J = self.tcp_jacobian()
         damping = 0.05**2 * torch.eye(6, device=self.device).unsqueeze(0)
         step = J.transpose(1, 2) @ torch.linalg.solve(J @ J.transpose(1, 2) + damping, error)
-        return command + step.squeeze(-1), off_m
+        # No joint's command leads it further than the stack's guarded moves allow before they
+        # fault: a blocked turn does not wind up.
+        limit = self.cfg.arm.max_lead_rad
+        lead = (command + step.squeeze(-1) - measured).clamp(-limit, limit)
+        return measured + lead, off_m
 
     # The environment's steps ----------------------------------------------------------------
 
