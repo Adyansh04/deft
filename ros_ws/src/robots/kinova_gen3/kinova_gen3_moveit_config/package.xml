@@ -3,7 +3,7 @@
 <package format="3">
   <name>kinova_gen3_moveit_config</name>
   <version>0.1.0</version>
-  <description>MoveIt 2 for the Kinova Gen3 7-DoF with a Robotiq 2F-85: the semantic description, pick_ik, OMPL and Pilz, Servo, and RViz.</description>
+  <description>MoveIt 2 for the Kinova Gen3 7-DoF with a Robotiq 2F-85: the semantic description, TRAC-IK, OMPL and Pilz, Servo, and RViz.</description>
   <maintainer email="gupta.adyansh@gmail.com">Adyansh Gupta</maintainer>
   <license>BSD-3-Clause</license>
 
@@ -16,7 +16,7 @@
   <exec_depend>moveit_ros_visualization</exec_depend>
   <exec_depend>moveit_servo</exec_depend>
   <exec_depend>moveit_simple_controller_manager</exec_depend>
-  <exec_depend>pick_ik</exec_depend>
+  <exec_depend>trac_ik_kinematics_plugin</exec_depend>
   <exec_depend>pilz_industrial_motion_planner</exec_depend>
   <exec_depend>kinova_gen3_description</exec_depend>
   <exec_depend>rviz2</exec_depend>
