@@ -417,7 +417,10 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
                     T = np.eye(4)
                     T[:3, :3], T[:3, 3] = rotation, centre
                     segments[f'{cable_prim}/{task_usd.segment_name(i)}'] = T
-            reset = world.TaskReset(node, spec, bodies, segments)
+            look = cfg['world'].get('look_randomization')
+            if look:
+                look = world.LookRandomizer(stage, list(bodies.values()), look, seed)
+            reset = world.TaskReset(node, spec, bodies, segments, look=look or None)
         usd, urdf = robot.import_robot(
             Path(r['urdf']), Path(r['usd_cache']), r['packages'], r['drives']
         )
