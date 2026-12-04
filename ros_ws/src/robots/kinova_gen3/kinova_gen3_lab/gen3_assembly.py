@@ -8,6 +8,8 @@ Isaac Lab is Python.
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
+
 import isaaclab.sim as sim_utils
 from deft_lab.assembly import ArmCfg, AssemblyStageEnv, AssemblyStageEnvCfg, StageCfg
 from isaaclab.actuators import ImplicitActuatorCfg
@@ -19,11 +21,26 @@ from .gen3_insertion import (
     GEN3_ROBOT,
     GRIPPER_MIMIC,
     KNUCKLE_CLOSED,
-    RESET_JOINTS,
+    ROBOT,
     ROOT,
     gripper_opening_table,
     prepare_urdf,
 )
+
+
+def srdf_state(name: str) -> list[float]:
+    """Return the arm's joints in one of the stack's named poses (the MoveIt config's SRDF), rad.
+
+    Raises:
+        ValueError: If the SRDF has no such state.
+    """
+    srdf = ROBOT / 'kinova_gen3_moveit_config' / 'config' / 'kinova_gen3.srdf'
+    for state in ET.parse(srdf).getroot().iter('group_state'):
+        if state.get('name') == name:
+            values = {j.get('name'): float(j.get('value')) for j in state.iter('joint')}
+            return [values[joint] for joint in ARM_JOINTS]
+    raise ValueError(f'{srdf} has no state {name!r}')
+
 
 #: The gearbox stages that insert a part straight along its approach.
 GEARBOX_INSERT_STAGES = ('shaft', 'gear_a', 'gear_b', 'slider')
@@ -80,7 +97,9 @@ GEN3_ARM = ArmCfg(
     knuckle_closed=KNUCKLE_CLOSED,
     opening_knuckle_rad=[float(v) for v in _OPENING_KNUCKLE],
     opening_width_m=[float(v) for v in _OPENING_WIDTH],
-    ik_seed_joints=RESET_JOINTS,
+    # From the stack's ready pose, so the arm takes the stack's elbow among the 7-joint arm's
+    # solutions and its joints read as in the stack's recordings.
+    ik_seed_joints=srdf_state('ready'),
     pad_bodies=['robotiq_85_(left|right)_finger_tip_link'],
 )
 
