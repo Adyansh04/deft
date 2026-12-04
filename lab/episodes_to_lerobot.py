@@ -50,13 +50,19 @@ def main() -> None:
     for path in files:
         episode = np.load(path)
         text = str(episode['task'])
+        state = episode['state'].copy()
         action = episode['action'].copy()
+        joints = action.shape[1] - 1
+        # PhysX keeps a joint without limits within a turn: its whole turns are put back, so a
+        # continuous joint turns on as the stack's joint states count it.
+        state[:, :joints] = np.unwrap(state[:, :joints], axis=0)
+        action[:, :joints] = np.unwrap(action[:, :joints], axis=0)
         # The stack's gripper controller publishes no command: its measured opening stands in.
-        action[:, -1] = episode['state'][:, action.shape[1] - 1]
-        for t in range(len(episode['action'])):
+        action[:, -1] = state[:, joints]
+        for t in range(len(action)):
             dataset.add_frame(
                 {
-                    'observation.state': episode['state'][t],
+                    'observation.state': state[t],
                     'action': action[t],
                     'observation.images.wrist': episode['wrist'][t],
                     'task': text,
