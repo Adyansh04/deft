@@ -1,7 +1,7 @@
 // Serves LeRobot's plugins, which run in their own Python 3.12 environment outside ROS, over ZMQ:
 // the arm's joint state, its cameras' images and an episode marker, and joint targets that become
 // gripper goals and either MoveIt Servo joint jogs (collision and limit checked) or a ramped
-// reference streamed to the arm's trajectory controller.
+// reference streamed to a position controller switched in for the client's control.
 
 #include <algorithm>
 #include <chrono>
@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -30,6 +31,7 @@
 #include "control_msgs/action/parallel_gripper_command.hpp"
 #include "control_msgs/msg/joint_jog.hpp"
 #include "control_msgs/msg/joint_trajectory_controller_state.hpp"
+#include "controller_manager_msgs/srv/switch_controller.hpp"
 #include "deft_lerobot/bridge_protocol.hpp"
 #include "deft_robot/robot_profile.hpp"
 #include "geometry_msgs/msg/wrench_stamped.hpp"
@@ -39,9 +41,9 @@
 #include "rclcpp_components/register_node_macro.hpp"
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
+#include "std_msgs/msg/float64_multi_array.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/set_bool.hpp"
-#include "trajectory_msgs/msg/joint_trajectory.hpp"
 #include "urdf/model.hpp"
 
 namespace deft_lerobot
@@ -50,6 +52,7 @@ namespace deft_lerobot
 using GripperCommand = control_msgs::action::ParallelGripperCommand;
 using ServoCommandType = moveit_msgs::srv::ServoCommandType;
 using SetBool = std_srvs::srv::SetBool;
+using SwitchController = controller_manager_msgs::srv::SwitchController;
 
 namespace
 {
@@ -108,6 +111,7 @@ public:
               deft_robot::required<double>(*this, "wrench_filter_hz"),
               deft_robot::required<double>(*this, "force_hold_s"))
         , measured_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
+        , raw_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , commanded_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , effort_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , images_(cameras_.size())
@@ -123,14 +127,18 @@ public:
     {
         if (!servo_)
         {
-            if (robot_.arm.trajectory_controller.empty())
+            position_controller_ = deft_robot::required<std::string>(*this, "position_controller");
+            if (robot_.arm.trajectory_controller.empty() || position_controller_.empty())
             {
                 throw std::invalid_argument(
-                    "command_path trajectory needs the arm's trajectory controller in robot.yaml");
+                    "command_path position needs position_controller and the arm's trajectory "
+                    "controller in robot.yaml");
             }
-            reference_pub_ = create_publisher<trajectory_msgs::msg::JointTrajectory>(
-                "/" + robot_.arm.trajectory_controller + "/joint_trajectory",
-                rclcpp::SystemDefaultsQoS());
+            command_pub_ = create_publisher<std_msgs::msg::Float64MultiArray>(
+                "/" + position_controller_ + "/commands", rclcpp::SystemDefaultsQoS());
+            switch_ = create_client<SwitchController>(
+                deft_robot::required<std::string>(*this, "controller_manager")
+                + "/switch_controller");
         }
         joint_sub_ = create_subscription<sensor_msgs::msg::JointState>(
             deft_robot::required<std::string>(*this, "joint_state_topic"),
@@ -195,16 +203,16 @@ public:
             get_logger(),
             "LeRobot bridge on %s, moving the arm through %s",
             endpoint_.c_str(),
-            servo_ ? "MoveIt Servo" : robot_.arm.trajectory_controller.c_str());
+            servo_ ? "MoveIt Servo" : position_controller_.c_str());
     }
 
 private:
     static bool commandsServo(const std::string & path)
     {
-        if (path != "servo" && path != "trajectory")
+        if (path != "servo" && path != "position")
         {
             throw std::invalid_argument(
-                std::format("command_path is '{}': servo or trajectory expected", path));
+                std::format("command_path is '{}': servo or position expected", path));
         }
         return path == "servo";
     }
@@ -223,7 +231,11 @@ private:
             if (joint != joints_.end())
             {
                 const auto k = static_cast<std::size_t>(std::distance(joints_.begin(), joint));
-                measured_[k] = msg.position[i];
+                // A joint without stops counts its turns, as targets do, however the states give it.
+                const bool turns = k < continuous_.size() && continuous_[k] && !std::isnan(raw_[k]);
+                measured_[k] =
+                    turns ? countTurns(measured_[k], raw_[k], msg.position[i]) : msg.position[i];
+                raw_[k] = msg.position[i];
                 if (efforts)
                 {
                     effort_[k] = msg.effort[i];
@@ -319,17 +331,21 @@ private:
         std::vector<bool> continuous;
         bool starting = false;
         bool ending = false;
-        // The force guard's peaks this control, logged as it ends: what the limits must allow.
-        std::array<double, 2> peaks{};
+        // The force guard's peaks this control, logged once as it ends: what the limits must allow.
+        std::optional<std::array<double, 2>> peaks;
         {
             const std::scoped_lock lock(mutex_);
             ending = std::exchange(end_control_, false);
             measured = measured_;
-            peaks = {guard_.peakForceN(), guard_.peakTorqueNm()};
+            continuous = continuous_;
             if (!active_)
             {
                 if (ending)
                 {
+                    if (std::exchange(controlled_, false))
+                    {
+                        peaks = std::array{guard_.peakForceN(), guard_.peakTorqueNm()};
+                    }
                     endControl(measured, peaks);
                 }
                 return;
@@ -351,8 +367,11 @@ private:
             else
             {
                 target = target_;
-                continuous = continuous_;
                 starting = std::exchange(starting_, false);
+            }
+            if (ending && std::exchange(controlled_, false))
+            {
+                peaks = std::array{guard_.peakForceN(), guard_.peakTorqueNm()};
             }
         }
         const std::size_t arm = arm_joints_.size();
@@ -372,6 +391,7 @@ private:
             else
             {
                 reference_.clear();
+                handOver(true);
             }
         }
         if (servo_)
@@ -410,10 +430,9 @@ private:
                 std::span(target).first(arm),
                 reference_,
                 std::span(measured).first(arm),
-                continuous,
                 max_velocity_rad_s_ * period_s_,
                 max_lead_rad_);
-            publishReference(reference_);
+            publishCommand(reference_);
             moveGripper(target.back());
         }
         if (ending)
@@ -423,36 +442,69 @@ private:
     }
 
     // A client's control ends: Servo is paused (left running, it keeps the arm's controller and
-    // preempts the skills' next moves), or the trajectory controller holds the arm where it is.
-    void endControl(const std::vector<double> & measured, const std::array<double, 2> & peaks)
+    // preempts the skills' next moves), or the arm is held where it is and handed back to its
+    // trajectory controller.
+    void endControl(
+        const std::vector<double> & measured, const std::optional<std::array<double, 2>> & peaks)
     {
-        if (guard_.enabled())
+        if (peaks && guard_.enabled())
         {
             RCLCPP_INFO(
                 get_logger(),
                 "Control ended; the force guard saw at most %.1f N and %.2f N m off the tare",
-                peaks[0],
-                peaks[1]);
+                (*peaks)[0],
+                (*peaks)[1]);
         }
         if (servo_)
         {
             pauseServo(true);
+            return;
         }
-        else if (std::ranges::none_of(measured, [](double value) { return std::isnan(value); }))
+        if (std::ranges::none_of(measured, [](double value) { return std::isnan(value); }))
         {
-            publishReference(std::span(measured).first(arm_joints_.size()));
+            publishCommand(std::span(measured).first(arm_joints_.size()));
         }
+        handOver(false);
     }
 
-    void publishReference(std::span<const double> positions)
+    // Positions as the joint states count them: the hardware takes a joint without stops to the
+    // next one the short way, and a reference moves a few milliradians a step.
+    void publishCommand(std::span<const double> positions)
     {
-        // Stamped zero: the controller takes it at once, from where it is.
-        trajectory_msgs::msg::JointTrajectory msg;
-        msg.joint_names = arm_joints_;
-        auto & point = msg.points.emplace_back();
-        point.positions.assign(positions.begin(), positions.end());
-        point.time_from_start = rclcpp::Duration::from_seconds(period_s_);
-        reference_pub_->publish(msg);
+        std_msgs::msg::Float64MultiArray msg;
+        msg.data.assign(positions.begin(), positions.end());
+        command_pub_->publish(msg);
+    }
+
+    // The arm's joints to the position controller for a client's control (to), or back to the
+    // trajectory controller. A failed switch stops the client: its targets reach no joint.
+    void handOver(bool to)
+    {
+        auto request = std::make_shared<SwitchController::Request>();
+        const std::string & trajectory = robot_.arm.trajectory_controller;
+        request->activate_controllers = {to ? position_controller_ : trajectory};
+        request->deactivate_controllers = {to ? trajectory : position_controller_};
+        request->strictness = SwitchController::Request::STRICT;
+        request->activate_asap = true;
+        switch_->async_send_request(
+            request,
+            [this, to, incoming = request->activate_controllers.front()](
+                rclcpp::Client<SwitchController>::SharedFuture response) {
+                if (response.get()->ok)
+                {
+                    return;
+                }
+                RCLCPP_ERROR(
+                    get_logger(),
+                    "The controller manager did not hand the arm to %s",
+                    incoming.c_str());
+                if (to)
+                {
+                    const std::scoped_lock lock(mutex_);
+                    active_ = false;
+                    fault_ = "the arm was not handed to " + incoming;
+                }
+            });
     }
 
     void pauseServo(bool paused)
@@ -540,6 +592,7 @@ private:
             {
                 active_ = true;
                 starting_ = true;
+                controlled_ = true;
                 // The tool's load as it starts (the part held, the arm's own error) is no contact.
                 guard_.reset();
                 trip_.clear();
@@ -561,7 +614,6 @@ private:
             const std::scoped_lock lock(mutex_);
             target_stamp_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
             fault_.clear();
-            guard_.reset();
             trip_.clear();
             return ok();
         }
@@ -623,7 +675,7 @@ private:
     deft_robot::DrivenArm robot_;
     std::vector<std::string> arm_joints_;
     std::string gripper_joint_;
-    // Whether targets go to MoveIt Servo as jogs, else to the trajectory controller as references.
+    // Whether targets go to MoveIt Servo as jogs, else to the position controller as references.
     bool servo_;
     double period_s_;
     double gain_;
@@ -634,6 +686,8 @@ private:
     double gripper_effort_nm_;
     std::string wrench_topic_;
     std::string endpoint_;
+    // The controller that takes the arm's position commands while a client has control.
+    std::string position_controller_;
     // The arm's joints then the gripper's: the order of every position frame.
     std::vector<std::string> joints_;
     // The cameras' names, in the order of the reply's images.
@@ -652,7 +706,9 @@ private:
     bool have_wrench_ = false;
     std::string trip_;
     std::string fault_;
+    // Each joint's position as the bridge counts it (turns included), and its last reading.
     std::vector<double> measured_;
+    std::vector<double> raw_;
     std::vector<double> commanded_;
     std::vector<double> effort_;
     double stamp_s_ = 0.0;
@@ -663,9 +719,12 @@ private:
     bool active_ = false;
     bool starting_ = false;
     bool end_control_ = false;
+    // A client has had control since the last end: its end is reported once.
+    bool controlled_ = false;
 
     rclcpp::Publisher<control_msgs::msg::JointJog>::SharedPtr jog_pub_;
-    rclcpp::Publisher<trajectory_msgs::msg::JointTrajectory>::SharedPtr reference_pub_;
+    rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr command_pub_;
+    rclcpp::Client<SwitchController>::SharedPtr switch_;
     rclcpp::Client<ServoCommandType>::SharedPtr command_type_;
     rclcpp::Client<SetBool>::SharedPtr pause_;
     rclcpp_action::Client<GripperCommand>::SharedPtr gripper_;

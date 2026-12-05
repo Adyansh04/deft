@@ -102,11 +102,15 @@ std::vector<double> jogVelocities(
     return velocities;
 }
 
+double countTurns(double counted, double last_raw, double raw)
+{
+    return counted + std::remainder(raw - last_raw, 2.0 * std::numbers::pi);
+}
+
 std::vector<double> stepReference(
     std::span<const double> target,
     std::span<const double> reference,
     std::span<const double> measured,
-    const std::vector<bool> & continuous,
     double max_step_rad,
     double max_lead_rad)
 {
@@ -114,14 +118,9 @@ std::vector<double> stepReference(
     std::vector<double> next(joints);
     for (std::size_t i = 0; i < joints; ++i)
     {
-        const bool turns = i < continuous.size() && continuous[i];
-        const auto apart = [turns](double to, double from) {
-            return turns ? std::remainder(to - from, 2.0 * std::numbers::pi) : to - from;
-        };
         const double stepped =
-            reference[i] + std::clamp(apart(target[i], reference[i]), -max_step_rad, max_step_rad);
-        next[i] =
-            measured[i] + std::clamp(apart(stepped, measured[i]), -max_lead_rad, max_lead_rad);
+            reference[i] + std::clamp(target[i] - reference[i], -max_step_rad, max_step_rad);
+        next[i] = measured[i] + std::clamp(stepped - measured[i], -max_lead_rad, max_lead_rad);
     }
     return next;
 }

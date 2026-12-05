@@ -13,11 +13,14 @@ lerobot_bridge:
     # The recorder's episode marker (std_msgs/String, latched), passed through to the plugins.
     episode_topic: "/lerobot/episode"
     # How targets move the arm: "servo" jogs it through MoveIt Servo, which slows it near anything
-    # in the planning scene (teleoperation, reaching); "trajectory" streams a reference ramped to
-    # them to the arm's trajectory controller, as position drives take a policy's targets in the
-    # lab, with no collision check (a learned insertion touches the parts on purpose; the force
-    # guard watches it).
+    # in the planning scene (teleoperation, reaching); "position" streams a reference ramped to them
+    # to position_controller (forward position commands to the arm's joints), switched in while a
+    # client has control, as position drives take a policy's targets in the lab: no collision
+    # check (a learned insertion touches the parts on purpose; the force guard watches it), and a
+    # joint without stops turned as far as its target counts (a screw's turns).
     command_path: "servo"
+    position_controller: ""
+    controller_manager: "/controller_manager"
     # MoveIt Servo's joint jog input and command-type switch (the MoveIt config's servo.yaml).
     jog_topic: "/servo_node/delta_joint_cmds"
     command_type_service: "/servo_node/switch_command_type"
@@ -27,10 +30,10 @@ lerobot_bridge:
     jog_rate_hz: 100.0
     # A joint's jog velocity is the gain (1/s) times its distance to the target, capped (rad/s):
     # 10/s tracks a policy's targets 0.1 s behind, as close as the recorded trajectories ran.
-    # The cap also limits how fast the trajectory path's reference moves.
+    # The cap also limits how fast the position path's reference moves.
     jog_gain: 10.0
     max_jog_velocity: 1.0
-    # The trajectory path keeps each joint's reference this close to its measured position (rad):
+    # The position path keeps each joint's reference this close to its measured position (rad):
     # a blocked joint presses with a bounded command (the lab's expert led by at most 0.1 rad).
     max_lead_rad: 0.1
     # The arm stops when no action has come for this long, in s (Servo then ramps it down).

@@ -14,6 +14,7 @@
 namespace
 {
 
+using deft_lerobot::countTurns;
 using deft_lerobot::decodePositions;
 using deft_lerobot::encodeImageSize;
 using deft_lerobot::encodeState;
@@ -103,7 +104,7 @@ TEST(BridgeProtocol, StepsTheReferenceTowardsTheTargetByAtMostAStep)
 {
     const std::array<double, 3> target{1.0, 0.0, -0.05};
     const std::array<double, 3> zero{0.0, 0.0, 0.0};
-    const auto next = stepReference(target, zero, zero, {}, 0.1, 1.0);
+    const auto next = stepReference(target, zero, zero, 0.1, 1.0);
     ASSERT_EQ(next.size(), 3U);
     EXPECT_NEAR(next[0], 0.1, 1e-12);    // a step
     EXPECT_NEAR(next[1], 0.0, 1e-12);    // there
@@ -116,21 +117,35 @@ TEST(BridgeProtocol, KeepsTheReferenceWithinTheLeadOfABlockedJoint)
     const std::array<double, 2> target{1.0, -1.0};
     const std::array<double, 2> reference{0.2, -0.2};
     const std::array<double, 2> measured{0.0, 0.0};
-    const auto next = stepReference(target, reference, measured, {}, 0.5, 0.1);
+    const auto next = stepReference(target, reference, measured, 0.5, 0.1);
     ASSERT_EQ(next.size(), 2U);
     EXPECT_NEAR(next[0], 0.1, 1e-12);
     EXPECT_NEAR(next[1], -0.1, 1e-12);
 }
 
-TEST(BridgeProtocol, StepsAContinuousJointsReferenceTheShortWayRound)
+TEST(BridgeProtocol, CountsTurnsAcrossTheHalfTurnFromWrappedReadings)
 {
-    // The target just past the half turn: 6.2 rad ahead or 0.083 rad back.
-    const std::array<double, 2> target{3.1, 3.1};
-    const std::array<double, 2> at{-3.1, -3.1};
-    const auto next = stepReference(target, at, at, {true, false}, 1.0, 1.0);
-    ASSERT_EQ(next.size(), 2U);
-    EXPECT_NEAR(next[0], -3.1 + 6.2 - (2.0 * std::numbers::pi), 1e-12);  // back, on its turn
-    EXPECT_NEAR(next[1], -2.1, 1e-12);  // stops: a step the long way
+    const double pi = std::numbers::pi;
+    // Read within one turn: -3.1 then 3.1 is 0.083 rad further on, past -pi.
+    EXPECT_NEAR(countTurns(-3.1, -3.1, 3.1), -3.1 - (2.0 * pi - 6.2), 1e-12);
+    // And back the other way, several turns out.
+    EXPECT_NEAR(countTurns(-9.4, 3.1, -3.1), -9.4 + (2.0 * pi - 6.2), 1e-12);
+}
+
+TEST(BridgeProtocol, KeepsCountedReadingsAsTheyAre)
+{
+    EXPECT_NEAR(countTurns(-3.15, -3.15, -3.2), -3.2, 1e-12);
+    EXPECT_NEAR(countTurns(9.7, 9.7, 9.75), 9.75, 1e-12);
+}
+
+TEST(BridgeProtocol, TurnsTheLongWayToATargetTurnsAway)
+{
+    // A screw three turns on: the reference heads there, not to the nearest equal angle.
+    const std::array<double, 1> target{-3.0 * 2.0 * std::numbers::pi};
+    const std::array<double, 1> at{-0.1};
+    const auto next = stepReference(target, at, at, 0.01, 0.1);
+    ASSERT_EQ(next.size(), 1U);
+    EXPECT_NEAR(next[0], -0.11, 1e-12);
 }
 
 // A wrench of the force along z and the torque about z off a load the tool held at the start.

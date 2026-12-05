@@ -10,8 +10,8 @@ bridge node over ZMQ instead of rclpy.
   trajectory controller's), its cameras' colour images (`cameras`, `camera_topics`: the wrist and
   the overhead camera) and an episode marker (`/lerobot/episode`, latched `std_msgs/String`), and
   turns joint targets into gripper goals and either MoveIt Servo joint jogs (so Servo checks
-  collisions and joint limits) or a ramped reference for the arm's trajectory controller
-  (`command_path`).
+  collisions and joint limits) or a ramped reference for a position controller switched in while
+  a client has control (`command_path`).
 - `lerobot/lerobot_robot_deft`: LeRobot's `deft_ros` robot. Observations: `joint1.pos` to
   `joint6.pos` (rad), `gripper.pos` (one finger's travel, m), with `--robot.effort=true` each
   joint's effort, and the cameras of `--robot.images` (default `wrist:480x640`; an image served
@@ -121,7 +121,7 @@ A LeRobot policy drives the arm through `deft_ros` without `passive`. With `comm
 its joint targets go through Servo, so a target the arm cannot reach without a collision or past a
 joint limit stops it there; Servo also slows the arm within its proximity threshold of anything in
 the planning scene, which halts an insertion. A policy that touches parts on purpose (a learned
-insertion) runs with `command_path: trajectory`, as position drives took its targets in the lab.
+insertion) runs with `command_path: position`, as position drives took its targets in the lab.
 `deft_lerobot.py train` hands over to LeRobot's `lerobot-train`, and
 `deft_lerobot.py rollout` to `lerobot-rollout`, for a policy that observes no efforts.
 
@@ -135,7 +135,8 @@ insertion) runs with `command_path: trajectory`, as position drives took its tar
 | `/wrist_camera/color/image_raw` | `sensor_msgs/Image` (rgb8 or bgr8) | In |
 | `/servo_node/delta_joint_cmds` | `control_msgs/JointJog` | Out (`servo`), at 100 Hz while targets come |
 | `/servo_node/switch_command_type` | `moveit_msgs/ServoCommandType` | Called (`servo`): joint jog |
-| `/arm_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | Out (`trajectory`), at 100 Hz while targets come |
+| `/<position_controller>/commands` | `std_msgs/Float64MultiArray` | Out (`position`), at 100 Hz while targets come |
+| `/controller_manager/switch_controller` | `controller_manager_msgs/SwitchController` | Called (`position`): the arm to `position_controller` and back |
 | `/gripper_controller/gripper_cmd` | `control_msgs/ParallelGripperCommand` | Goals |
 | `/robot_description` | `std_msgs/String` (latched) | In: which joints turn without stops |
 | `/state_estimator/tcp_wrench` (`wrench_topic`) | `geometry_msgs/WrenchStamped` | In, when the force guard is on |
@@ -143,26 +144,30 @@ insertion) runs with `command_path: trajectory`, as position drives took its tar
 The ZMQ protocol (`include/deft_lerobot/bridge_protocol.hpp`) is request-reply on
 `tcp://127.0.0.1:5590`: `observe`, `act` with the seven targets, `release`, `stop`. Through Servo
 (`command_path: servo`), a joint's jog velocity is `jog_gain` (10 /s) times its distance to the
-target (the short way round for a joint the URDF makes continuous), capped at `max_jog_velocity`
-(1 rad/s). Through the trajectory controller (`command_path: trajectory`), each joint's reference
-starts at its measured position and steps towards the target (the short way round) at up to
-`max_jog_velocity`, never more than `max_lead_rad` (0.1 rad) off the measured position, so a
-blocked joint presses with a bounded command. When no target has come for `target_timeout_s`
-(0.5 s) the bridge stops: Servo ramps the arm down, or the controller holds it where it is. Each
-time a client takes control the gripper's goal is sent again, since the skills may have moved the
-gripper meanwhile. The force guard
-(`max_force_n`, `max_torque_nm`; 0 by default, off) tares `deft_estimation`'s tool wrench when
-the arm starts on a client's targets, low-passes it (`wrench_filter_hz`, 5 Hz) and stops the arm
-once it has stayed past either limit for `force_hold_s` (0.1 s), logging the largest wrench it saw
-when each control ends; it refuses targets
-without that wrench, and after a trip, until a `release`. `stop`, which a skill sends to take the
-arm back, refuses them the same way. Once a client's control ends (no targets, `release`, `stop`
-or a trip) Servo is paused (`pause_service`), so the skills' next moves get the arm's controller,
-and it is unpaused when targets come again; the trajectory path holds the arm where it is instead.
-Parameters: `config/lerobot_bridge.yaml`, then the robot's profile (its arm's joints and
-trajectory controller, the gripper's joint and action) and its overlay for the bridge (the
-cameras and their topics, the gripper's deadband and effort, `guarded_controller`,
-`command_path`), the robot's in `<robot>_bringup/config/`.
+target (the short way round for a joint the URDF makes continuous), capped at `max_jog_velocity` (1
+rad/s). Through the position controller (`command_path: position`, a forward controller of the arm's
+positions that the bridge switches in for a client's control and back to the trajectory controller
+after it), each joint's reference starts at its measured position and steps towards the target at up
+to `max_jog_velocity`, never more than `max_lead_rad` (0.1 rad) off the measured position, so a
+blocked joint presses with a bounded command. Targets and references count turns: the bridge counts
+a joint without stops' turns however the joint states give it, and `run_policy.py` puts a policy's
+targets on the robot's turn, so a screw's target, turns away, is reached the long way (the
+trajectory controller keeps such a joint within half a turn and cannot follow a stream across it).
+When no target has come for `target_timeout_s` (0.5 s) the bridge stops: Servo ramps the arm down,
+or the controller holds it where it is. Each time a client takes control the gripper's goal is sent
+again, since the skills may have moved the gripper meanwhile. The force guard (`max_force_n`,
+`max_torque_nm`; 0 by default, off) tares `deft_estimation`'s tool wrench when the arm starts on a
+client's targets, low-passes it (`wrench_filter_hz`, 5 Hz) and stops the arm once it has stayed past
+either limit for `force_hold_s` (0.1 s), logging the largest wrench it saw when each control ends;
+it refuses targets without that wrench, and after a trip, until a `release`. `stop`, which a skill
+sends to take the arm back, refuses them the same way. Once a client's control ends (no targets,
+`release`, `stop` or a trip) Servo is paused (`pause_service`), so the skills' next moves get the
+arm's controller, and it is unpaused when targets come again; the position path holds the arm where
+it is and hands it back to the trajectory controller instead. Parameters:
+`config/lerobot_bridge.yaml`, then the robot's profile (its arm's joints and trajectory controller,
+the gripper's joint and action) and its overlay for the bridge (the cameras and their topics, the
+gripper's deadband and effort, `guarded_controller`, `command_path`), the robot's in
+`<robot>_bringup/config/`.
 
 ## Tests
 
@@ -171,7 +176,7 @@ cameras and their topics, the gripper's deadband and effort, `guarded_controller
 ```
 
 `test_bridge_protocol` checks the frames' encoding and decoding (lengths, non-finite values), the
-jog law, the trajectory path's reference steps (the step and lead caps, continuous joints) and the
+jog law, the position path's reference steps (the step and lead caps, turns) and the
 force guard (tare, filter, hold time, torque, reset);
 `test_lerobot_plugins` (pytest, in LeRobot's environment) runs the robot and the teleoperator
 against a stub of the bridge: observations, the order of the targets, passive mode, release on

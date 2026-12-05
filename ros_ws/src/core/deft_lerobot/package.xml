@@ -11,6 +11,7 @@
   <buildtool_depend>deft_cmake</buildtool_depend>
 
   <depend>control_msgs</depend>
+  <depend>controller_manager_msgs</depend>
   <!-- cppzmq's header (cppzmq-dev) comes from the Dockerfile with libzmq. -->
   <depend>libzmq3-dev</depend>
   <depend>moveit_msgs</depend>
@@ -22,7 +23,6 @@
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
   <depend>std_srvs</depend>
-  <depend>trajectory_msgs</depend>
   <depend>urdf</depend>
 
   <exec_depend>ament_index_python</exec_depend>

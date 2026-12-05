@@ -84,16 +84,26 @@ inline constexpr std::string_view kError = "error";
     double max_velocity_rad_s);
 
 /**
- * @brief The next reference for the arm's trajectory controller on its way to target positions.
+ * @brief A joint without stops' position with its turns counted, from its next reading.
+ * @details Joint states may give such a joint within one turn (a real arm's driver) or count its
+ * turns (the simulator); either way the count continues across the half turn.
+ * @param[in] counted The position counted so far, rad.
+ * @param[in] last_raw The reading it was counted from, rad.
+ * @param[in] raw The next reading, rad.
+ * @return The position counted on by the shortest change between the readings, rad.
+ */
+[[nodiscard]] double countTurns(double counted, double last_raw, double raw);
+
+/**
+ * @brief The next reference for the arm's position controller on its way to target positions.
  * @details As position drives take a policy's targets, ramped: each joint's reference moves
  * towards its target by at most a step and stays within a lead of the measured position, so a
- * blocked joint presses with a bounded command instead of winding up.
+ * blocked joint presses with a bounded command instead of winding up. Targets count turns as the
+ * measured positions do: a joint without stops is turned the long way to a target turns away, as
+ * a screw needs.
  * @param[in] target Target position of each joint, rad.
  * @param[in] reference The reference sent last (the measured position as control starts), rad.
  * @param[in] measured Measured position of each joint, rad.
- * @param[in] continuous Whether each joint turns without stops: its differences are taken the
- * short way round, and its reference stays on the measured position's turn. Joints past its end
- * have stops.
  * @param[in] max_step_rad Largest change of a joint's reference in one step, rad.
  * @param[in] max_lead_rad Farthest a joint's reference may be from its measured position, rad.
  * @return One reference per joint that all three spans have, rad.
@@ -102,7 +112,6 @@ inline constexpr std::string_view kError = "error";
     std::span<const double> target,
     std::span<const double> reference,
     std::span<const double> measured,
-    const std::vector<bool> & continuous,
     double max_step_rad,
     double max_lead_rad);
 
