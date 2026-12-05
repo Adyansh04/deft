@@ -81,4 +81,27 @@ inline constexpr std::string_view kError = "error";
     double gain,
     double max_velocity_rad_s);
 
+/**
+ * @brief The next reference for the arm's trajectory controller on its way to target positions.
+ * @details As position drives take a policy's targets, ramped: each joint's reference moves
+ * towards its target by at most a step and stays within a lead of the measured position, so a
+ * blocked joint presses with a bounded command instead of winding up.
+ * @param[in] target Target position of each joint, rad.
+ * @param[in] reference The reference sent last (the measured position as control starts), rad.
+ * @param[in] measured Measured position of each joint, rad.
+ * @param[in] continuous Whether each joint turns without stops: its differences are taken the
+ * short way round, and its reference stays on the measured position's turn. Joints past its end
+ * have stops.
+ * @param[in] max_step_rad Largest change of a joint's reference in one step, rad.
+ * @param[in] max_lead_rad Farthest a joint's reference may be from its measured position, rad.
+ * @return One reference per joint that all three spans have, rad.
+ */
+[[nodiscard]] std::vector<double> stepReference(
+    std::span<const double> target,
+    std::span<const double> reference,
+    std::span<const double> measured,
+    const std::vector<bool> & continuous,
+    double max_step_rad,
+    double max_lead_rad);
+
 }  // namespace deft_lerobot

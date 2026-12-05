@@ -102,4 +102,28 @@ std::vector<double> jogVelocities(
     return velocities;
 }
 
+std::vector<double> stepReference(
+    std::span<const double> target,
+    std::span<const double> reference,
+    std::span<const double> measured,
+    const std::vector<bool> & continuous,
+    double max_step_rad,
+    double max_lead_rad)
+{
+    const std::size_t joints = std::min({target.size(), reference.size(), measured.size()});
+    std::vector<double> next(joints);
+    for (std::size_t i = 0; i < joints; ++i)
+    {
+        const bool turns = i < continuous.size() && continuous[i];
+        const auto apart = [turns](double to, double from) {
+            return turns ? std::remainder(to - from, 2.0 * std::numbers::pi) : to - from;
+        };
+        const double stepped =
+            reference[i] + std::clamp(apart(target[i], reference[i]), -max_step_rad, max_step_rad);
+        next[i] =
+            measured[i] + std::clamp(apart(stepped, measured[i]), -max_lead_rad, max_lead_rad);
+    }
+    return next;
+}
+
 }  // namespace deft_lerobot

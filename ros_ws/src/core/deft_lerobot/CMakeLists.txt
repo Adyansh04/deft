@@ -14,6 +14,7 @@ find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
+find_package(trajectory_msgs REQUIRED)
 find_package(urdf REQUIRED)
 
 add_library(deft_lerobot_protocol src/bridge_protocol.cpp)
@@ -38,6 +39,7 @@ target_link_libraries(lerobot_bridge_component PRIVATE
   ${sensor_msgs_TARGETS}
   ${std_msgs_TARGETS}
   ${std_srvs_TARGETS}
+  ${trajectory_msgs_TARGETS}
   urdf::urdf
 )
 rclcpp_components_register_node(lerobot_bridge_component

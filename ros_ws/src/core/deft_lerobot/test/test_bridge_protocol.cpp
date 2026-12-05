@@ -18,6 +18,7 @@ using deft_lerobot::decodePositions;
 using deft_lerobot::encodeImageSize;
 using deft_lerobot::encodeState;
 using deft_lerobot::jogVelocities;
+using deft_lerobot::stepReference;
 
 std::vector<std::byte> bytesOf(std::span<const double> values)
 {
@@ -95,6 +96,40 @@ TEST(BridgeProtocol, TakesAContinuousJointTheShortWayRound)
     ASSERT_EQ(velocities.size(), 2U);
     EXPECT_NEAR(velocities[0], 6.2 - (2.0 * std::numbers::pi), 1e-12);  // back, the short way
     EXPECT_NEAR(velocities[1], 6.2, 1e-12);                             // stops: the long way
+}
+
+TEST(BridgeProtocol, StepsTheReferenceTowardsTheTargetByAtMostAStep)
+{
+    const std::array<double, 3> target{1.0, 0.0, -0.05};
+    const std::array<double, 3> zero{0.0, 0.0, 0.0};
+    const auto next = stepReference(target, zero, zero, {}, 0.1, 1.0);
+    ASSERT_EQ(next.size(), 3U);
+    EXPECT_NEAR(next[0], 0.1, 1e-12);    // a step
+    EXPECT_NEAR(next[1], 0.0, 1e-12);    // there
+    EXPECT_NEAR(next[2], -0.05, 1e-12);  // within a step: the target
+}
+
+TEST(BridgeProtocol, KeepsTheReferenceWithinTheLeadOfABlockedJoint)
+{
+    // The joints did not follow their last references: those stay a lead off, not further.
+    const std::array<double, 2> target{1.0, -1.0};
+    const std::array<double, 2> reference{0.2, -0.2};
+    const std::array<double, 2> measured{0.0, 0.0};
+    const auto next = stepReference(target, reference, measured, {}, 0.5, 0.1);
+    ASSERT_EQ(next.size(), 2U);
+    EXPECT_NEAR(next[0], 0.1, 1e-12);
+    EXPECT_NEAR(next[1], -0.1, 1e-12);
+}
+
+TEST(BridgeProtocol, StepsAContinuousJointsReferenceTheShortWayRound)
+{
+    // The target just past the half turn: 6.2 rad ahead or 0.083 rad back.
+    const std::array<double, 2> target{3.1, 3.1};
+    const std::array<double, 2> at{-3.1, -3.1};
+    const auto next = stepReference(target, at, at, {true, false}, 1.0, 1.0);
+    ASSERT_EQ(next.size(), 2U);
+    EXPECT_NEAR(next[0], -3.1 + 6.2 - (2.0 * std::numbers::pi), 1e-12);  // back, on its turn
+    EXPECT_NEAR(next[1], -2.1, 1e-12);  // stops: a step the long way
 }
 
 }  // namespace

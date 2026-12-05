@@ -12,17 +12,27 @@ lerobot_bridge:
     joint_state_topic: "/joint_states"
     # The recorder's episode marker (std_msgs/String, latched), passed through to the plugins.
     episode_topic: "/lerobot/episode"
-    # MoveIt Servo's joint jog input and command-type switch (the robot's MoveIt config's servo.yaml).
+    # How targets move the arm: "servo" jogs it through MoveIt Servo, which slows it near anything
+    # in the planning scene (teleoperation, reaching); "trajectory" streams a reference ramped to
+    # them to the arm's trajectory controller, as position drives take a policy's targets in the
+    # lab, with no collision check (a learned insertion touches the parts on purpose; the force
+    # guard watches it).
+    command_path: "servo"
+    # MoveIt Servo's joint jog input and command-type switch (the MoveIt config's servo.yaml).
     jog_topic: "/servo_node/delta_joint_cmds"
     command_type_service: "/servo_node/switch_command_type"
     # Servo is paused when a client's control ends, so the skills' next moves get the controller.
     pause_service: "/servo_node/pause_servo"
-    # Joint jogs a second; Servo publishes at 100 Hz.
+    # Joint jogs (or references) a second; Servo publishes at 100 Hz.
     jog_rate_hz: 100.0
     # A joint's jog velocity is the gain (1/s) times its distance to the target, capped (rad/s):
     # 10/s tracks a policy's targets 0.1 s behind, as close as the recorded trajectories ran.
+    # The cap also limits how fast the trajectory path's reference moves.
     jog_gain: 10.0
     max_jog_velocity: 1.0
+    # The trajectory path keeps each joint's reference this close to its measured position (rad):
+    # a blocked joint presses with a bounded command (the lab's expert led by at most 0.1 rad).
+    max_lead_rad: 0.1
     # The arm stops when no action has come for this long, in s (Servo then ramps it down).
     target_timeout_s: 0.5
     # The force guard: the tool's wrench (deft_estimation's state_estimator, from the joint

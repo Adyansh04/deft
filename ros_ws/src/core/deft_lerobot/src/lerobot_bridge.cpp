@@ -1,6 +1,7 @@
 // Serves LeRobot's plugins, which run in their own Python 3.12 environment outside ROS, over ZMQ:
 // the arm's joint state, its cameras' images and an episode marker, and joint targets that become
-// MoveIt Servo joint jogs (collision and limit checked) and gripper goals.
+// gripper goals and either MoveIt Servo joint jogs (collision and limit checked) or a ramped
+// reference streamed to the arm's trajectory controller.
 
 #include <algorithm>
 #include <chrono>
@@ -40,6 +41,7 @@
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/set_bool.hpp"
+#include "trajectory_msgs/msg/joint_trajectory.hpp"
 #include "urdf/model.hpp"
 
 namespace deft_lerobot
@@ -87,8 +89,11 @@ public:
         , robot_(deft_robot::readDrivenArm(*this))
         , arm_joints_(robot_.arm.joints)
         , gripper_joint_(robot_.gripper.joint)
+        , servo_(commandsServo(deft_robot::required<std::string>(*this, "command_path")))
+        , period_s_(1.0 / deft_robot::required<double>(*this, "jog_rate_hz"))
         , gain_(deft_robot::required<double>(*this, "jog_gain"))
         , max_velocity_rad_s_(deft_robot::required<double>(*this, "max_jog_velocity"))
+        , max_lead_rad_(deft_robot::required<double>(*this, "max_lead_rad"))
         , target_timeout_s_(deft_robot::required<double>(*this, "target_timeout_s"))
         , gripper_deadband_m_(deft_robot::required<double>(*this, "gripper_deadband_m"))
         , gripper_effort_nm_(deft_robot::required<double>(*this, "gripper_effort_nm"))
@@ -113,6 +118,17 @@ public:
         , pause_(create_client<SetBool>(deft_robot::required<std::string>(*this, "pause_service")))
         , gripper_(rclcpp_action::create_client<GripperCommand>(this, robot_.gripper.action))
     {
+        if (!servo_)
+        {
+            if (robot_.arm.trajectory_controller.empty())
+            {
+                throw std::invalid_argument(
+                    "command_path trajectory needs the arm's trajectory controller in robot.yaml");
+            }
+            reference_pub_ = create_publisher<trajectory_msgs::msg::JointTrajectory>(
+                "/" + robot_.arm.trajectory_controller + "/joint_trajectory",
+                rclcpp::SystemDefaultsQoS());
+        }
         joint_sub_ = create_subscription<sensor_msgs::msg::JointState>(
             deft_robot::required<std::string>(*this, "joint_state_topic"),
             rclcpp::SensorDataQoS(),
@@ -173,14 +189,26 @@ public:
                 const std::scoped_lock lock(mutex_);
                 episode_ = msg.data;
             });
-        timer_ = create_wall_timer(
-            std::chrono::duration<double>(1.0 / deft_robot::required<double>(*this, "jog_rate_hz")),
-            [this] { jog(); });
+        timer_ = create_wall_timer(std::chrono::duration<double>(period_s_), [this] { jog(); });
         server_ = std::jthread([this](const std::stop_token & stop) { serve(stop); });
-        RCLCPP_INFO(get_logger(), "LeRobot bridge on %s", endpoint_.c_str());
+        RCLCPP_INFO(
+            get_logger(),
+            "LeRobot bridge on %s, moving the arm through %s",
+            endpoint_.c_str(),
+            servo_ ? "MoveIt Servo" : robot_.arm.trajectory_controller.c_str());
     }
 
 private:
+    static bool commandsServo(const std::string & path)
+    {
+        if (path != "servo" && path != "trajectory")
+        {
+            throw std::invalid_argument(
+                std::format("command_path is '{}': servo or trajectory expected", path));
+        }
+        return path == "servo";
+    }
+
     void onJointState(const sensor_msgs::msg::JointState & msg)
     {
         if (msg.position.size() != msg.name.size())
@@ -303,78 +331,131 @@ private:
         std::vector<double> target;
         std::vector<double> measured;
         std::vector<bool> continuous;
-        bool switch_to_joint_jog = false;
-        // Servo paused once a client's control ends: left running, it keeps the arm's controller
-        // and preempts the skills' next moves.
-        bool pause = false;
+        bool starting = false;
+        bool ending = false;
         {
             const std::scoped_lock lock(mutex_);
-            pause = std::exchange(pause_servo_, false);
+            ending = std::exchange(end_control_, false);
+            measured = measured_;
             if (!active_)
             {
-                if (pause)
+                if (ending)
                 {
-                    pauseServo(true);
+                    endControl(measured);
                 }
                 return;
             }
             if ((now() - target_stamp_).seconds() > target_timeout_s_)
             {
-                // No action for a while: the client stopped; the arm stops with Servo's ramp.
+                // No action for a while: the client stopped.
                 active_ = false;
-                target.clear();
-                pause = true;
+                ending = true;
             }
             else if (auto why = overForce(); !why.empty())
             {
-                // The arm stops with Servo's ramp; targets are refused until a release.
+                // Targets are refused until a release.
                 active_ = false;
                 fault_ = std::move(why);
-                pause = true;
+                ending = true;
                 RCLCPP_ERROR(get_logger(), "%s: the arm stops", fault_.c_str());
             }
             else
             {
                 target = target_;
-                measured = measured_;
                 continuous = continuous_;
-                switch_to_joint_jog = std::exchange(switch_command_type_, false);
+                starting = std::exchange(starting_, false);
             }
         }
-        if (switch_to_joint_jog)
+        const std::size_t arm = arm_joints_.size();
+        const bool known =
+            std::ranges::none_of(measured, [](double value) { return std::isnan(value); });
+        if (starting)
         {
-            pauseServo(false);
-            auto request = std::make_shared<ServoCommandType::Request>();
-            request->command_type = ServoCommandType::Request::JOINT_JOG;
-            command_type_->async_send_request(request);
+            // The skills may have moved the gripper since the last client: its goal goes again.
+            gripper_goal_m_ = std::numeric_limits<double>::quiet_NaN();
+            if (servo_)
+            {
+                pauseServo(false);
+                auto request = std::make_shared<ServoCommandType::Request>();
+                request->command_type = ServoCommandType::Request::JOINT_JOG;
+                command_type_->async_send_request(request);
+            }
+            else
+            {
+                reference_.clear();
+            }
         }
-        const rclcpp::Time stamp = now();
-        if (stamp.nanoseconds() == 0)
+        if (servo_)
         {
-            // The simulator's clock has not come yet, and Servo aborts on a jog stamped zero.
-            return;
+            const rclcpp::Time stamp = now();
+            if (stamp.nanoseconds() == 0)
+            {
+                // The simulator's clock has not come yet, and Servo aborts on a jog stamped zero.
+                return;
+            }
+            control_msgs::msg::JointJog msg;
+            msg.header.stamp = stamp;
+            msg.joint_names = arm_joints_;
+            msg.velocities.assign(arm, 0.0);
+            if (!target.empty() && known)
+            {
+                msg.velocities = jogVelocities(
+                    std::span(target).first(arm),
+                    std::span(measured).first(arm),
+                    continuous,
+                    gain_,
+                    max_velocity_rad_s_);
+                moveGripper(target.back());
+            }
+            jog_pub_->publish(msg);
         }
-        control_msgs::msg::JointJog msg;
-        msg.header.stamp = stamp;
-        msg.joint_names = arm_joints_;
-        msg.velocities.assign(arm_joints_.size(), 0.0);
-        if (!target.empty()
-            && std::ranges::none_of(measured, [](double value) { return std::isnan(value); }))
+        else if (!target.empty() && known && !ending)
         {
-            const std::size_t arm = arm_joints_.size();
-            msg.velocities = jogVelocities(
+            if (reference_.empty())
+            {
+                // Control starts where the arm is.
+                reference_.assign(
+                    measured.begin(), measured.begin() + static_cast<std::ptrdiff_t>(arm));
+            }
+            reference_ = stepReference(
                 std::span(target).first(arm),
+                reference_,
                 std::span(measured).first(arm),
                 continuous,
-                gain_,
-                max_velocity_rad_s_);
+                max_velocity_rad_s_ * period_s_,
+                max_lead_rad_);
+            publishReference(reference_);
             moveGripper(target.back());
         }
-        jog_pub_->publish(msg);
-        if (pause)
+        if (ending)
+        {
+            endControl(measured);
+        }
+    }
+
+    // A client's control ends: Servo is paused (left running, it keeps the arm's controller and
+    // preempts the skills' next moves), or the trajectory controller holds the arm where it is.
+    void endControl(const std::vector<double> & measured)
+    {
+        if (servo_)
         {
             pauseServo(true);
         }
+        else if (std::ranges::none_of(measured, [](double value) { return std::isnan(value); }))
+        {
+            publishReference(std::span(measured).first(arm_joints_.size()));
+        }
+    }
+
+    void publishReference(std::span<const double> positions)
+    {
+        // Stamped zero: the controller takes it at once, from where it is.
+        trajectory_msgs::msg::JointTrajectory msg;
+        msg.joint_names = arm_joints_;
+        auto & point = msg.points.emplace_back();
+        point.positions.assign(positions.begin(), positions.end());
+        point.time_from_start = rclcpp::Duration::from_seconds(period_s_);
+        reference_pub_->publish(msg);
     }
 
     void pauseServo(bool paused)
@@ -462,7 +543,7 @@ private:
             if (!active_)
             {
                 active_ = true;
-                switch_command_type_ = true;
+                starting_ = true;
                 // The tool's load as it starts (the part held, the arm's own error) is no contact.
                 tare_ = wrench_;
             }
@@ -473,7 +554,7 @@ private:
             // A skill takes the arm back: the client's targets are refused until it releases.
             const std::scoped_lock lock(mutex_);
             active_ = false;
-            pause_servo_ = true;
+            end_control_ = true;
             fault_ = "stopped by a skill";
             RCLCPP_WARN(get_logger(), "Stopped by a skill: the arm stops");
             return ok();
@@ -544,8 +625,12 @@ private:
     deft_robot::DrivenArm robot_;
     std::vector<std::string> arm_joints_;
     std::string gripper_joint_;
+    // Whether targets go to MoveIt Servo as jogs, else to the trajectory controller as references.
+    bool servo_;
+    double period_s_;
     double gain_;
     double max_velocity_rad_s_;
+    double max_lead_rad_;
     double target_timeout_s_;
     double gripper_deadband_m_;
     double gripper_effort_nm_;
@@ -558,7 +643,9 @@ private:
     std::vector<std::string> joints_;
     // The cameras' names, in the order of the reply's images.
     std::vector<std::string> cameras_;
+    // Only the timer's thread uses these two.
     double gripper_goal_m_ = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> reference_;
 
     // Guards everything below, shared by the executor's callbacks and the ZMQ thread.
     std::mutex mutex_;
@@ -576,10 +663,11 @@ private:
     std::vector<double> target_;
     rclcpp::Time target_stamp_;
     bool active_ = false;
-    bool switch_command_type_ = false;
-    bool pause_servo_ = false;
+    bool starting_ = false;
+    bool end_control_ = false;
 
     rclcpp::Publisher<control_msgs::msg::JointJog>::SharedPtr jog_pub_;
+    rclcpp::Publisher<trajectory_msgs::msg::JointTrajectory>::SharedPtr reference_pub_;
     rclcpp::Client<ServoCommandType>::SharedPtr command_type_;
     rclcpp::Client<SetBool>::SharedPtr pause_;
     rclcpp_action::Client<GripperCommand>::SharedPtr gripper_;
