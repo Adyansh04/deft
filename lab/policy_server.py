@@ -44,15 +44,26 @@ def main() -> None:
     policy.to(device).eval()
     preprocessor, postprocessor = make_pre_post_processors(config, pretrained_path=args.policy)
     images = {k for k, f in config.input_features.items() if f.type == FeatureType.VISUAL}
+    # A policy trained without the efforts takes the state's leading positions only.
+    sizes = {k: f.shape[0] for k, f in config.input_features.items() if f.type == FeatureType.STATE}
     with socket.create_server(('127.0.0.1', args.port)) as server:
         log.info('Serving %s on port %d', config.type, args.port)
         while True:
             connection, _ = server.accept()
             with connection:
-                serve(connection, policy, preprocessor, postprocessor, images, args.task, device)
+                serve(
+                    connection,
+                    policy,
+                    preprocessor,
+                    postprocessor,
+                    images,
+                    sizes,
+                    args.task,
+                    device,
+                )
 
 
-def serve(connection, policy, preprocessor, postprocessor, images, task, device) -> None:
+def serve(connection, policy, preprocessor, postprocessor, images, sizes, task, device) -> None:
     """Answer a client's requests until it closes; a failed request is answered with its error."""
     while (request := policy_link.receive(connection)) is not None:
         try:
@@ -60,7 +71,9 @@ def serve(connection, policy, preprocessor, postprocessor, images, task, device)
                 policy.reset()
             batch = {}
             for name, values in request.items():
-                tensor = torch.from_numpy(values).to(device)
+                if name in sizes:
+                    values = values[:, : sizes[name]]
+                tensor = torch.from_numpy(np.ascontiguousarray(values)).to(device)
                 if name in images:
                     tensor = tensor.permute(0, 3, 1, 2).float() / 255.0
                 batch[name] = tensor
