@@ -39,6 +39,7 @@
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/string.hpp"
+#include "std_srvs/srv/set_bool.hpp"
 #include "urdf/model.hpp"
 
 namespace deft_lerobot
@@ -46,6 +47,7 @@ namespace deft_lerobot
 
 using GripperCommand = control_msgs::action::ParallelGripperCommand;
 using ServoCommandType = moveit_msgs::srv::ServoCommandType;
+using SetBool = std_srvs::srv::SetBool;
 
 namespace
 {
@@ -108,6 +110,7 @@ public:
         , command_type_(
               create_client<ServoCommandType>(
                   deft_robot::required<std::string>(*this, "command_type_service")))
+        , pause_(create_client<SetBool>(deft_robot::required<std::string>(*this, "pause_service")))
         , gripper_(rclcpp_action::create_client<GripperCommand>(this, robot_.gripper.action))
     {
         joint_sub_ = create_subscription<sensor_msgs::msg::JointState>(
@@ -301,10 +304,18 @@ private:
         std::vector<double> measured;
         std::vector<bool> continuous;
         bool switch_to_joint_jog = false;
+        // Servo paused once a client's control ends: left running, it keeps the arm's controller
+        // and preempts the skills' next moves.
+        bool pause = false;
         {
             const std::scoped_lock lock(mutex_);
+            pause = std::exchange(pause_servo_, false);
             if (!active_)
             {
+                if (pause)
+                {
+                    pauseServo(true);
+                }
                 return;
             }
             if ((now() - target_stamp_).seconds() > target_timeout_s_)
@@ -312,12 +323,14 @@ private:
                 // No action for a while: the client stopped; the arm stops with Servo's ramp.
                 active_ = false;
                 target.clear();
+                pause = true;
             }
             else if (auto why = overForce(); !why.empty())
             {
                 // The arm stops with Servo's ramp; targets are refused until a release.
                 active_ = false;
                 fault_ = std::move(why);
+                pause = true;
                 RCLCPP_ERROR(get_logger(), "%s: the arm stops", fault_.c_str());
             }
             else
@@ -330,6 +343,7 @@ private:
         }
         if (switch_to_joint_jog)
         {
+            pauseServo(false);
             auto request = std::make_shared<ServoCommandType::Request>();
             request->command_type = ServoCommandType::Request::JOINT_JOG;
             command_type_->async_send_request(request);
@@ -357,6 +371,17 @@ private:
             moveGripper(target.back());
         }
         jog_pub_->publish(msg);
+        if (pause)
+        {
+            pauseServo(true);
+        }
+    }
+
+    void pauseServo(bool paused)
+    {
+        auto request = std::make_shared<SetBool::Request>();
+        request->data = paused;
+        pause_->async_send_request(request);
     }
 
     void moveGripper(double position_m)
@@ -448,6 +473,7 @@ private:
             // A skill takes the arm back: the client's targets are refused until it releases.
             const std::scoped_lock lock(mutex_);
             active_ = false;
+            pause_servo_ = true;
             fault_ = "stopped by a skill";
             RCLCPP_WARN(get_logger(), "Stopped by a skill: the arm stops");
             return ok();
@@ -551,9 +577,11 @@ private:
     rclcpp::Time target_stamp_;
     bool active_ = false;
     bool switch_command_type_ = false;
+    bool pause_servo_ = false;
 
     rclcpp::Publisher<control_msgs::msg::JointJog>::SharedPtr jog_pub_;
     rclcpp::Client<ServoCommandType>::SharedPtr command_type_;
+    rclcpp::Client<SetBool>::SharedPtr pause_;
     rclcpp_action::Client<GripperCommand>::SharedPtr gripper_;
     rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;
     std::vector<rclcpp::Subscription<control_msgs::msg::JointTrajectoryControllerState>::SharedPtr>

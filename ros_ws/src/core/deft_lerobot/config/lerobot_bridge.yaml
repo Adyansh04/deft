@@ -15,6 +15,8 @@ lerobot_bridge:
     # MoveIt Servo's joint jog input and command-type switch (the robot's MoveIt config's servo.yaml).
     jog_topic: "/servo_node/delta_joint_cmds"
     command_type_service: "/servo_node/switch_command_type"
+    # Servo is paused when a client's control ends, so the skills' next moves get the controller.
+    pause_service: "/servo_node/pause_servo"
     # Joint jogs a second; Servo publishes at 100 Hz.
     jog_rate_hz: 100.0
     # A joint's jog velocity is the gain (1/s) times its distance to the target, capped (rad/s):
