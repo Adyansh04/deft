@@ -210,17 +210,7 @@ class Arm:
             if name in self.index:
                 self.nominal[self.index[name]] = value
         targets = self.nominal[None, :].copy()
-        for follower, leader, multiplier, offset in self.mimics:
-            targets[0, follower] = multiplier * targets[0, leader] + offset
-            if not self.shadow:
-                # The real fingers are one mechanism, the simulated ones two drives: both are
-                # steered back onto the mimic relation, so a held part stays centred between them.
-                # Only a second finger (a follower with stops of its own) steers the leader: a
-                # linkage's passive joints (no stops) just follow, or their lag skews the fingers.
-                deviation = q_now[follower] - (multiplier * q_now[leader] + offset)
-                if np.isfinite(self.lower[follower]):
-                    targets[0, follower] -= deviation / 2.0
-                    targets[0, leader] += deviation / (2.0 * multiplier)
+        robot.couple_mimics(targets[0], None if self.shadow else q_now, self.mimics, self.lower)
         turn = self.continuous
         targets[0, turn] = q_now[turn] + wrap_angle(targets[0, turn] - q_now[turn])
         if self.shadow and command:
