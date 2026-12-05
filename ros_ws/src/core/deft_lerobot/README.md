@@ -152,7 +152,9 @@ blocked joint presses with a bounded command. When no target has come for `targe
 time a client takes control the gripper's goal is sent again, since the skills may have moved the
 gripper meanwhile. The force guard
 (`max_force_n`, `max_torque_nm`; 0 by default, off) tares `deft_estimation`'s tool wrench when
-the arm starts on a client's targets and stops the arm past either limit; it refuses targets
+the arm starts on a client's targets, low-passes it (`wrench_filter_hz`, 5 Hz) and stops the arm
+once it has stayed past either limit for `force_hold_s` (0.1 s), logging the largest wrench it saw
+when each control ends; it refuses targets
 without that wrench, and after a trip, until a `release`. `stop`, which a skill sends to take the
 arm back, refuses them the same way. Once a client's control ends (no targets, `release`, `stop`
 or a trip) Servo is paused (`pause_service`), so the skills' next moves get the arm's controller,
@@ -169,7 +171,8 @@ cameras and their topics, the gripper's deadband and effort, `guarded_controller
 ```
 
 `test_bridge_protocol` checks the frames' encoding and decoding (lengths, non-finite values), the
-jog law and the trajectory path's reference steps (the step and lead caps, continuous joints);
+jog law, the trajectory path's reference steps (the step and lead caps, continuous joints) and the
+force guard (tare, filter, hold time, torque, reset);
 `test_lerobot_plugins` (pytest, in LeRobot's environment) runs the robot and the teleoperator
 against a stub of the bridge: observations, the order of the targets, passive mode, release on
 disconnect, a refused request and a bridge that does not answer.

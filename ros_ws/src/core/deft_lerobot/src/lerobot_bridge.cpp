@@ -97,13 +97,16 @@ public:
         , target_timeout_s_(deft_robot::required<double>(*this, "target_timeout_s"))
         , gripper_deadband_m_(deft_robot::required<double>(*this, "gripper_deadband_m"))
         , gripper_effort_nm_(deft_robot::required<double>(*this, "gripper_effort_nm"))
-        , max_force_n_(deft_robot::required<double>(*this, "max_force_n"))
-        , max_torque_nm_(deft_robot::required<double>(*this, "max_torque_nm"))
         , wrench_topic_(deft_robot::required<std::string>(*this, "wrench_topic"))
         , endpoint_(deft_robot::required<std::string>(*this, "endpoint"))
         , joints_(withGripper(arm_joints_, gripper_joint_))
         , cameras_(deft_robot::required<std::vector<std::string>>(*this, "cameras"))
         , continuous_(arm_joints_.size(), false)
+        , guard_(
+              deft_robot::required<double>(*this, "max_force_n"),
+              deft_robot::required<double>(*this, "max_torque_nm"),
+              deft_robot::required<double>(*this, "wrench_filter_hz"),
+              deft_robot::required<double>(*this, "force_hold_s"))
         , measured_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , commanded_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , effort_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
@@ -171,15 +174,12 @@ public:
             "/robot_description",
             rclcpp::QoS(1).reliable().transient_local(),
             [this](const std_msgs::msg::String & msg) { onDescription(msg.data); });
-        if (max_force_n_ > 0.0 || max_torque_nm_ > 0.0)
+        if (guard_.enabled())
         {
             wrench_sub_ = create_subscription<geometry_msgs::msg::WrenchStamped>(
                 wrench_topic_,
                 rclcpp::SensorDataQoS(),
-                [this](const geometry_msgs::msg::WrenchStamped & msg) {
-                    const std::scoped_lock lock(mutex_);
-                    wrench_ = msg.wrench;
-                });
+                [this](const geometry_msgs::msg::WrenchStamped & msg) { onWrench(msg); });
         }
         // Latched: a marker given before the bridge started still counts.
         episode_sub_ = create_subscription<std_msgs::msg::String>(
@@ -262,32 +262,18 @@ private:
         continuous_ = std::move(continuous);
     }
 
-    // Why the force guard stopped the arm, or empty: the wrench off its tare over a limit.
-    [[nodiscard]] std::string overForce() const
+    void onWrench(const geometry_msgs::msg::WrenchStamped & msg)
     {
-        if (!wrench_ || !tare_)
+        const auto & force = msg.wrench.force;
+        const auto & torque = msg.wrench.torque;
+        const std::scoped_lock lock(mutex_);
+        have_wrench_ = true;
+        if (active_ && trip_.empty())
         {
-            return {};
+            trip_ = guard_.update(
+                {force.x, force.y, force.z, torque.x, torque.y, torque.z},
+                rclcpp::Time(msg.header.stamp).seconds());
         }
-        const auto & now = *wrench_;
-        const auto & tare = *tare_;
-        const double force_n = std::hypot(
-            now.force.x - tare.force.x, now.force.y - tare.force.y, now.force.z - tare.force.z);
-        const double torque_nm = std::hypot(
-            now.torque.x - tare.torque.x,
-            now.torque.y - tare.torque.y,
-            now.torque.z - tare.torque.z);
-        if (max_force_n_ > 0.0 && force_n > max_force_n_)
-        {
-            return std::format(
-                "force guard: {:.0f} N at the tool, over {:.0f} N", force_n, max_force_n_);
-        }
-        if (max_torque_nm_ > 0.0 && torque_nm > max_torque_nm_)
-        {
-            return std::format(
-                "force guard: {:.1f} N m at the tool, over {:.1f} N m", torque_nm, max_torque_nm_);
-        }
-        return {};
     }
 
     void onControllerState(const control_msgs::msg::JointTrajectoryControllerState & msg)
@@ -333,15 +319,18 @@ private:
         std::vector<bool> continuous;
         bool starting = false;
         bool ending = false;
+        // The force guard's peaks this control, logged as it ends: what the limits must allow.
+        std::array<double, 2> peaks{};
         {
             const std::scoped_lock lock(mutex_);
             ending = std::exchange(end_control_, false);
             measured = measured_;
+            peaks = {guard_.peakForceN(), guard_.peakTorqueNm()};
             if (!active_)
             {
                 if (ending)
                 {
-                    endControl(measured);
+                    endControl(measured, peaks);
                 }
                 return;
             }
@@ -351,11 +340,11 @@ private:
                 active_ = false;
                 ending = true;
             }
-            else if (auto why = overForce(); !why.empty())
+            else if (!trip_.empty())
             {
                 // Targets are refused until a release.
                 active_ = false;
-                fault_ = std::move(why);
+                fault_ = std::exchange(trip_, {});
                 ending = true;
                 RCLCPP_ERROR(get_logger(), "%s: the arm stops", fault_.c_str());
             }
@@ -429,14 +418,22 @@ private:
         }
         if (ending)
         {
-            endControl(measured);
+            endControl(measured, peaks);
         }
     }
 
     // A client's control ends: Servo is paused (left running, it keeps the arm's controller and
     // preempts the skills' next moves), or the trajectory controller holds the arm where it is.
-    void endControl(const std::vector<double> & measured)
+    void endControl(const std::vector<double> & measured, const std::array<double, 2> & peaks)
     {
+        if (guard_.enabled())
+        {
+            RCLCPP_INFO(
+                get_logger(),
+                "Control ended; the force guard saw at most %.1f N and %.2f N m off the tare",
+                peaks[0],
+                peaks[1]);
+        }
         if (servo_)
         {
             pauseServo(true);
@@ -529,8 +526,7 @@ private:
             {
                 return refuse(fault_ + " (release to clear)");
             }
-            const bool guarded = max_force_n_ > 0.0 || max_torque_nm_ > 0.0;
-            if (guarded && !wrench_)
+            if (guard_.enabled() && !have_wrench_)
             {
                 return refuse(
                     std::format(
@@ -545,7 +541,8 @@ private:
                 active_ = true;
                 starting_ = true;
                 // The tool's load as it starts (the part held, the arm's own error) is no contact.
-                tare_ = wrench_;
+                guard_.reset();
+                trip_.clear();
             }
             return ok();
         }
@@ -564,7 +561,8 @@ private:
             const std::scoped_lock lock(mutex_);
             target_stamp_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
             fault_.clear();
-            tare_.reset();
+            guard_.reset();
+            trip_.clear();
             return ok();
         }
         return refuse(std::format("unknown request '{}'", command));
@@ -634,9 +632,6 @@ private:
     double target_timeout_s_;
     double gripper_deadband_m_;
     double gripper_effort_nm_;
-    // The force guard's limits off the tare (N, N m; 0: that check is off) and its wrench.
-    double max_force_n_;
-    double max_torque_nm_;
     std::string wrench_topic_;
     std::string endpoint_;
     // The arm's joints then the gripper's: the order of every position frame.
@@ -651,8 +646,11 @@ private:
     std::mutex mutex_;
     // Which arm joints turn without stops (the URDF's continuous joints).
     std::vector<bool> continuous_;
-    std::optional<geometry_msgs::msg::Wrench> wrench_;
-    std::optional<geometry_msgs::msg::Wrench> tare_;
+    // The force guard (its limits off the tare: 0 turns a check off), whether a wrench came, and
+    // why it tripped, until the timer's thread stops the arm.
+    ForceGuard guard_;
+    bool have_wrench_ = false;
+    std::string trip_;
     std::string fault_;
     std::vector<double> measured_;
     std::vector<double> commanded_;

@@ -1,8 +1,10 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -103,5 +105,59 @@ inline constexpr std::string_view kError = "error";
     const std::vector<bool> & continuous,
     double max_step_rad,
     double max_lead_rad);
+
+/**
+ * @brief The force guard: the tool's wrench off its tare, low-passed, over a limit only once it has
+ * stayed over for a hold time, so the spikes of a noisy estimate do not stop the arm.
+ */
+class ForceGuard
+{
+public:
+    /**
+     * @param[in] max_force_n Limit of the force off the tare, N; 0 turns that check off.
+     * @param[in] max_torque_nm Limit of the torque off the tare, N m; 0 turns that check off.
+     * @param[in] cutoff_hz The low-pass filter's cutoff, Hz; 0 filters nothing.
+     * @param[in] hold_s How long the filtered wrench must stay over a limit to trip, s.
+     */
+    ForceGuard(double max_force_n, double max_torque_nm, double cutoff_hz, double hold_s);
+
+    /// @brief Whether either check is on.
+    [[nodiscard]] bool enabled() const;
+
+    /// @brief Forgets the tare, the filter and the peaks: the next wrench is the tare.
+    void reset();
+
+    /**
+     * @brief Takes the next wrench estimate.
+     * @param[in] wrench Force (N) then torque (N m) at the tool.
+     * @param[in] stamp_s The estimate's time, s; one not after the last is not filtered in.
+     * @return Why the arm must stop (a limit exceeded for the hold time), or empty.
+     */
+    [[nodiscard]] std::string update(const std::array<double, 6> & wrench, double stamp_s);
+
+    /// @brief The largest filtered force off the tare since the reset, N.
+    [[nodiscard]] double peakForceN() const
+    {
+        return peak_force_n_;
+    }
+
+    /// @brief The largest filtered torque off the tare since the reset, N m.
+    [[nodiscard]] double peakTorqueNm() const
+    {
+        return peak_torque_nm_;
+    }
+
+private:
+    double max_force_n_;
+    double max_torque_nm_;
+    double cutoff_hz_;
+    double hold_s_;
+    std::optional<std::array<double, 6>> tare_;
+    std::array<double, 6> filtered_{};
+    double last_s_ = 0.0;
+    std::optional<double> over_since_s_;
+    double peak_force_n_ = 0.0;
+    double peak_torque_nm_ = 0.0;
+};
 
 }  // namespace deft_lerobot

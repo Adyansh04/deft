@@ -17,6 +17,7 @@ namespace
 using deft_lerobot::decodePositions;
 using deft_lerobot::encodeImageSize;
 using deft_lerobot::encodeState;
+using deft_lerobot::ForceGuard;
 using deft_lerobot::jogVelocities;
 using deft_lerobot::stepReference;
 
@@ -130,6 +131,62 @@ TEST(BridgeProtocol, StepsAContinuousJointsReferenceTheShortWayRound)
     ASSERT_EQ(next.size(), 2U);
     EXPECT_NEAR(next[0], -3.1 + 6.2 - (2.0 * std::numbers::pi), 1e-12);  // back, on its turn
     EXPECT_NEAR(next[1], -2.1, 1e-12);  // stops: a step the long way
+}
+
+// A wrench of the force along z and the torque about z off a load the tool held at the start.
+std::array<double, 6> pressing(double force_z_n, double torque_z_nm = 0.0)
+{
+    return {1.0, 2.0, -5.0 + force_z_n, 0.1, 0.2, 0.3 + torque_z_nm};
+}
+
+TEST(ForceGuard, TaresOnItsFirstWrenchAndTripsOnceOverForTheHold)
+{
+    ForceGuard guard(10.0, 0.0, 0.0, 0.1);
+    EXPECT_TRUE(guard.update(pressing(0.0), 0.0).empty());
+    EXPECT_TRUE(guard.update(pressing(20.0), 0.01).empty());  // over, not yet held
+    EXPECT_TRUE(guard.update(pressing(20.0), 0.06).empty());
+    EXPECT_FALSE(guard.update(pressing(20.0), 0.12).empty());  // 0.11 s over
+}
+
+TEST(ForceGuard, ForgivesBriefExcursions)
+{
+    ForceGuard guard(10.0, 0.0, 0.0, 0.1);
+    static_cast<void>(guard.update(pressing(0.0), 0.0));
+    EXPECT_TRUE(guard.update(pressing(20.0), 0.01).empty());
+    EXPECT_TRUE(guard.update(pressing(5.0), 0.05).empty());  // under again: the hold restarts
+    EXPECT_TRUE(guard.update(pressing(20.0), 0.08).empty());
+    EXPECT_TRUE(guard.update(pressing(20.0), 0.15).empty());  // 0.07 s over
+}
+
+TEST(ForceGuard, FiltersOutASingleSpike)
+{
+    // At 5 Hz a 4 ms sample moves the estimate a ninth of the way: a 50 N spike reads some 6 N.
+    ForceGuard guard(10.0, 0.0, 5.0, 0.0);
+    static_cast<void>(guard.update(pressing(0.0), 0.0));
+    EXPECT_TRUE(guard.update(pressing(50.0), 0.004).empty());
+    EXPECT_NEAR(guard.peakForceN(), 50.0 * 0.004 / (0.004 + 1.0 / (10.0 * std::numbers::pi)), 1e-9);
+    EXPECT_TRUE(guard.update(pressing(0.0), 0.008).empty());
+}
+
+TEST(ForceGuard, ChecksTheTorqueToo)
+{
+    ForceGuard guard(0.0, 1.0, 0.0, 0.0);
+    static_cast<void>(guard.update(pressing(0.0), 0.0));
+    EXPECT_TRUE(guard.update(pressing(100.0, 0.5), 0.01).empty());  // the force check is off
+    EXPECT_FALSE(guard.update(pressing(0.0, 1.5), 0.02).empty());
+}
+
+TEST(ForceGuard, ResetTakesANewTareAndClearsThePeaks)
+{
+    ForceGuard guard(10.0, 0.0, 0.0, 0.0);
+    static_cast<void>(guard.update(pressing(0.0), 0.0));
+    static_cast<void>(guard.update(pressing(7.0), 0.01));
+    EXPECT_NEAR(guard.peakForceN(), 7.0, 1e-9);
+    guard.reset();
+    EXPECT_EQ(guard.peakForceN(), 0.0);
+    static_cast<void>(guard.update(pressing(30.0), 0.02));  // the new tare
+    EXPECT_TRUE(guard.update(pressing(35.0), 0.03).empty());
+    EXPECT_NEAR(guard.peakForceN(), 5.0, 1e-9);
 }
 
 }  // namespace

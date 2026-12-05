@@ -42,3 +42,8 @@ lerobot_bridge:
     wrench_topic: "/state_estimator/tcp_wrench"
     max_force_n: 0.0
     max_torque_nm: 0.0
+    # The guard low-passes the wrench at this cutoff (Hz) and trips once it has stayed over a limit
+    # for force_hold_s (s): the estimate spikes to hundreds of N in the simulator while the arm
+    # moves freely. Each control ends with the largest wrench the guard saw logged.
+    wrench_filter_hz: 5.0
+    force_hold_s: 0.1

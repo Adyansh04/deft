@@ -126,4 +126,76 @@ std::vector<double> stepReference(
     return next;
 }
 
+ForceGuard::ForceGuard(double max_force_n, double max_torque_nm, double cutoff_hz, double hold_s)
+    : max_force_n_(max_force_n)
+    , max_torque_nm_(max_torque_nm)
+    , cutoff_hz_(cutoff_hz)
+    , hold_s_(hold_s)
+{}
+
+bool ForceGuard::enabled() const
+{
+    return max_force_n_ > 0.0 || max_torque_nm_ > 0.0;
+}
+
+void ForceGuard::reset()
+{
+    tare_.reset();
+    over_since_s_.reset();
+    peak_force_n_ = 0.0;
+    peak_torque_nm_ = 0.0;
+}
+
+std::string ForceGuard::update(const std::array<double, 6> & wrench, double stamp_s)
+{
+    if (!tare_)
+    {
+        tare_ = wrench;
+        filtered_ = wrench;
+        last_s_ = stamp_s;
+        return {};
+    }
+    const double dt_s = stamp_s - last_s_;
+    if (dt_s <= 0.0)
+    {
+        return {};
+    }
+    last_s_ = stamp_s;
+    // First order, its time constant 1 / (2 pi cutoff).
+    const double alpha =
+        cutoff_hz_ > 0.0 ? dt_s / (dt_s + 1.0 / (2.0 * std::numbers::pi * cutoff_hz_)) : 1.0;
+    for (std::size_t i = 0; i < wrench.size(); ++i)
+    {
+        filtered_[i] += alpha * (wrench[i] - filtered_[i]);
+    }
+    const auto & tare = *tare_;
+    const double force_n =
+        std::hypot(filtered_[0] - tare[0], filtered_[1] - tare[1], filtered_[2] - tare[2]);
+    const double torque_nm =
+        std::hypot(filtered_[3] - tare[3], filtered_[4] - tare[4], filtered_[5] - tare[5]);
+    peak_force_n_ = std::max(peak_force_n_, force_n);
+    peak_torque_nm_ = std::max(peak_torque_nm_, torque_nm);
+    std::string why;
+    if (max_force_n_ > 0.0 && force_n > max_force_n_)
+    {
+        why =
+            std::format("force guard: {:.0f} N at the tool, over {:.0f} N", force_n, max_force_n_);
+    }
+    else if (max_torque_nm_ > 0.0 && torque_nm > max_torque_nm_)
+    {
+        why = std::format(
+            "force guard: {:.1f} N m at the tool, over {:.1f} N m", torque_nm, max_torque_nm_);
+    }
+    if (why.empty())
+    {
+        over_since_s_.reset();
+        return {};
+    }
+    if (!over_since_s_)
+    {
+        over_since_s_ = stamp_s;
+    }
+    return stamp_s - *over_since_s_ >= hold_s_ ? why : std::string();
+}
+
 }  // namespace deft_lerobot
