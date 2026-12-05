@@ -12,3 +12,7 @@ lerobot_bridge:
     # Guarded moves, screws and twists drive the arm through this controller (bringup's
     # controllers.yaml): its controller_state then carries the commands.
     guarded_controller: guarded_motion_controller
+    # A learned insertion stops past these off its start (N, N m): a jam, not the press of a
+    # fit. To be tuned at the arm.
+    max_force_n: 40.0
+    max_torque_nm: 4.0

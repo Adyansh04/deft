@@ -1,0 +1,50 @@
+# The Gen3's learned insertions, served by deft_lerobot's run_policy.py --serve to the skills
+# (deft_skills' task.policy_stages names the stages that use them). Each stage's ACT policy was
+# trained on Isaac Lab demonstrations that start where the skills hand the part over.
+endpoint: "tcp://127.0.0.1:5592"
+# The bridge node the policies observe and move the arm through.
+bridge: "tcp://127.0.0.1:5590"
+# What the policies were trained on: the wrist camera at 360 x 640, the joints and their efforts,
+# 15 frames a second.
+images: "wrist:360x640"
+effort: true
+fps: 15
+# Joints without stops: given to a policy within a turn of zero, as the simulator's data holds them.
+continuous_joints: [joint_1, joint_3, joint_5, joint_7]
+# The 2F-85's knuckle while a policy holds the part (closed: it squeezes), rad; how long a policy
+# backs off after it let go, s.
+knuckle_closed: 0.8
+retreat_s: 2.0
+# Per stage: the policy, the episodes' task text, the longest an insertion runs (the lab episode's,
+# s) and the knuckle opened off the part (the part's width plus 10 mm, rad).
+stages:
+  shaft:
+    checkpoint: /deft/data/lerobot/act-lab-shaft-v5/checkpoints/last/pretrained_model
+    task: "Insert the shaft into the hex socket of the base"
+    max_s: 20.0
+    open_knuckle: 0.573
+  gear_a:
+    checkpoint: /deft/data/lerobot/act-lab-gear_a-v5/checkpoints/last/pretrained_model
+    task: "Put gear A onto the shaft"
+    max_s: 20.0
+    open_knuckle: 0.309
+  gear_b:
+    checkpoint: /deft/data/lerobot/act-lab-gear_b-v5/checkpoints/last/pretrained_model
+    task: "Put gear B onto the post, in mesh with gear A"
+    max_s: 20.0
+    open_knuckle: 0.110
+  nut:
+    checkpoint: /deft/data/lerobot/act-lab-nut-v5/checkpoints/last/pretrained_model
+    task: "Screw the nut onto the threaded post"
+    max_s: 70.0
+    open_knuckle: 0.261
+  cap:
+    checkpoint: /deft/data/lerobot/act-lab-cap-v5/checkpoints/last/pretrained_model
+    task: "Lock the cap onto the shaft with a twist"
+    max_s: 20.0
+    open_knuckle: 0.448
+  slider:
+    checkpoint: /deft/data/lerobot/act-lab-slider-v5/checkpoints/last/pretrained_model
+    task: "Slide the cover into the rail of the base"
+    max_s: 40.0
+    open_knuckle: 0.261

@@ -63,6 +63,9 @@ as a parallel gripper with its opening table (85 mm at 0 rad down to 0 at 0.8 ra
 linkage) and the vision module's colour camera (`camera_color_frame`, `/camera/color/image_raw`,
 depth registered to colour on `/camera/depth_registered/image_rect`). `deft_robot`'s README lists
 the keys. `config/overrides/deft_skills.yaml` holds the skills' values for this arm and table.
+`config/policies.yaml` lists the gearbox stages' trained policies for `deft_lerobot`'s
+`run_policy.py --serve`, which inserts a stage the skills name in `task.policy_stages`; the
+bridge's overlay stops such an insertion past 40 N or 4 N m at the tool (to be tuned at the arm).
 
 ## Tests
 
