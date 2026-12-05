@@ -1,0 +1,7 @@
+# The Gen3's values for deft_estimation's state_estimator; they override its own
+# config/state_estimator.yaml.
+state_estimator:
+  ros__parameters:
+    # The 2F-85's knuckle torque, N m, above which the fingers press on something (a held part
+    # reads 0.4 to 0.9 in the simulator). To be tuned at the real gripper, which reports current.
+    grasp_effort_threshold_nm: 0.3
