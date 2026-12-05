@@ -16,35 +16,42 @@ continuous_joints: [joint_1, joint_3, joint_5, joint_7]
 knuckle_closed: 0.8
 retreat_s: 2.0
 # Per stage: the policy, the episodes' task text, the longest an insertion runs (the lab episode's,
-# s) and the knuckle opened off the part (the part's width plus 10 mm, rad).
+# s), the knuckle opened off the part (its width plus 10 mm) and on it in the training data (its
+# width), rad.
 stages:
   shaft:
     checkpoint: /deft/data/lerobot/act-lab-shaft-v5/checkpoints/last/pretrained_model
     task: "Insert the shaft into the hex socket of the base"
     max_s: 20.0
     open_knuckle: 0.573
+    held_knuckle: 0.661
   gear_a:
     checkpoint: /deft/data/lerobot/act-lab-gear_a-v5/checkpoints/last/pretrained_model
     task: "Put gear A onto the shaft"
     max_s: 20.0
     open_knuckle: 0.309
+    held_knuckle: 0.403
   gear_b:
     checkpoint: /deft/data/lerobot/act-lab-gear_b-v5/checkpoints/last/pretrained_model
     task: "Put gear B onto the post, in mesh with gear A"
     max_s: 20.0
     open_knuckle: 0.110
+    held_knuckle: 0.213
   nut:
     checkpoint: /deft/data/lerobot/act-lab-nut-v5/checkpoints/last/pretrained_model
     task: "Screw the nut onto the threaded post"
     max_s: 70.0
     open_knuckle: 0.261
+    held_knuckle: 0.356
   cap:
     checkpoint: /deft/data/lerobot/act-lab-cap-v5/checkpoints/last/pretrained_model
     task: "Lock the cap onto the shaft with a twist"
     max_s: 20.0
     open_knuckle: 0.448
+    held_knuckle: 0.538
   slider:
     checkpoint: /deft/data/lerobot/act-lab-slider-v5/checkpoints/last/pretrained_model
     task: "Slide the cover into the rail of the base"
     max_s: 40.0
     open_knuckle: 0.261
+    held_knuckle: 0.356
