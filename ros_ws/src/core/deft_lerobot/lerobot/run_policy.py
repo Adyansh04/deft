@@ -14,8 +14,10 @@ robot's whole observation, as the recorder stored it. In a service's episodes:
   the episode's start, as the simulator's datasets hold it, and its targets are taken back to the
   robot's turn.
 - The gripper's action in the datasets is its measured opening: while the policy keeps it nearer
-  the opening it held the part at than the stage's open one, the gripper is commanded closed
-  (``knuckle_closed``, squeezing as the skills' grasp does), and open once the policy lets go.
+  the opening its training data held the part at (``held_knuckle``) than the stage's open one,
+  the gripper is commanded closed (``knuckle_closed``, squeezing as the skills' grasp does), and
+  open once the policy lets go. The stack's own grip squeezes tighter than the simulator's data
+  held, so the measured opening is no reference.
 
 Runs in LeRobot's environment, from here:
 
@@ -60,6 +62,8 @@ class Gripper:
     open: float
     #: The knuckle commanded while the part is held, rad.
     closed: float
+    #: The knuckle on the part in the policy's training data, rad.
+    held: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,15 +89,14 @@ def turn_offsets(positions: np.ndarray, continuous: np.ndarray) -> np.ndarray:
     return np.where(continuous, -2.0 * np.pi * np.round(positions / (2.0 * np.pi)), 0.0)
 
 
-def is_holding(action: float, held: float, gripper: Gripper) -> bool:
+def is_holding(action: float, gripper: Gripper) -> bool:
     """Return whether the policy's gripper action keeps the part held.
 
     Args:
         action: The policy's gripper action, the opening it wants measured (rad).
-        held: The gripper's measured opening on the part at the episode's start (rad).
         gripper: The stage's gripper settings.
     """
-    return abs(action - held) < abs(action - gripper.open)
+    return abs(action - gripper.held) < abs(action - gripper.open)
 
 
 @dataclass
@@ -148,7 +151,6 @@ def run_episode(
     policy.policy.reset()
     period_s = 1.0 / fps
     offsets = None
-    held = 0.0
     let_go = -1
     steps = 0
     started = time.perf_counter()
@@ -158,7 +160,6 @@ def run_episode(
             frame = build_dataset_frame(features, robot.get_observation(), OBS_STR)
             if offsets is None:
                 offsets = turn_offsets(frame[OBS_STATE][:joints], continuous)
-                held = float(frame[OBS_STATE][joints - 1])
             frame[OBS_STATE][:joints] += offsets
             # Read before inference, which turns the frame's arrays into tensors in place.
             state = np.array(frame[OBS_STATE][:joints])
@@ -175,7 +176,7 @@ def run_episode(
                 log.info('%3d s: action - state %s', steps // fps, np.round(values - state, 3))
             values -= offsets
             if gripper is not None:
-                if let_go < 0 and not is_holding(values[-1], held, gripper):
+                if let_go < 0 and not is_holding(values[-1], gripper):
                     let_go = steps
                 # Once let go the part stays let go: closing again could pull it back out.
                 values[-1] = gripper.open if let_go >= 0 else gripper.closed
@@ -230,7 +231,11 @@ def serve(config_path: Path) -> None:
                 max_s=float(stage['max_s']),
                 fps=int(config['fps']),
                 continuous=continuous,
-                gripper=Gripper(float(stage['open_knuckle']), float(config['knuckle_closed'])),
+                gripper=Gripper(
+                    open=float(stage['open_knuckle']),
+                    closed=float(config['knuckle_closed']),
+                    held=float(stage['held_knuckle']),
+                ),
                 retreat_s=float(config['retreat_s']),
             )
             let_go_s = episode.let_go / config['fps'] if episode.let_go >= 0 else -1.0

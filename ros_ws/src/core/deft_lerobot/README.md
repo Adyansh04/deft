@@ -112,8 +112,9 @@ the reply `ok`, the steps and when the policy let go, or `error` and why), what 
 observe, and per stage the checkpoint, task text, `max_s` and opening. A joint without stops
 (`continuous_joints`) is given to a policy within a turn of zero at the episode's start, as the
 simulator's datasets hold it. The gripper's action in the datasets is its measured opening, so
-the gripper is commanded closed (`knuckle_closed`) while the policy keeps it nearer the opening it
-held the part at than the stage's, and open once it lets go.
+the gripper is commanded closed (`knuckle_closed`) while the policy keeps it nearer the opening its
+training data held the part at (`held_knuckle`) than the stage's open one (`open_knuckle`), and
+open once it lets go.
 
 A LeRobot policy drives the arm through `deft_ros` without `passive`: its joint targets go
 through Servo, so a target the arm cannot reach without a collision or past a joint limit stops
@@ -142,7 +143,9 @@ the URDF makes continuous), capped at `max_jog_velocity` (1 rad/s); when no targ
 (`max_force_n`, `max_torque_nm`; 0 by default, off) tares `deft_estimation`'s tool wrench when
 the arm starts on a client's targets and stops the arm past either limit; it refuses targets
 without that wrench, and after a trip, until a `release`. `stop`, which a skill sends to take the
-arm back, refuses them the same way. Parameters: `config/lerobot_bridge.yaml`, then the robot's profile (its arm's
+arm back, refuses them the same way. Once a client's control ends (no targets, `release`, `stop`
+or a trip) Servo is paused (`pause_service`), so the skills' next moves get the arm's controller,
+and it is unpaused when targets come again. Parameters: `config/lerobot_bridge.yaml`, then the robot's profile (its arm's
 joints and trajectory controller, the gripper's joint and action) and its overlay for the bridge
 (the cameras and their topics, the gripper's deadband and effort, `guarded_controller`), the
 robot's in

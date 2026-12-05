@@ -28,5 +28,5 @@ def test_turn_offsets_are_whole_turns() -> None:
     [(0.661, True), (0.63, True), (0.60, False), (0.573, False), (0.75, True)],
 )
 def test_is_holding_until_nearer_the_open_knuckle(action: float, holding: bool) -> None:
-    # The shaft: held at 0.661 rad, open at 0.573 rad.
-    assert is_holding(action, held=0.661, gripper=Gripper(open=0.573, closed=0.8)) is holding
+    # The shaft: held at 0.661 rad in the training data, open at 0.573 rad.
+    assert is_holding(action, Gripper(open=0.573, closed=0.8, held=0.661)) is holding
