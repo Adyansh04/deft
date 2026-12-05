@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <stop_token>
@@ -30,6 +31,7 @@
 #include "control_msgs/msg/joint_trajectory_controller_state.hpp"
 #include "deft_lerobot/bridge_protocol.hpp"
 #include "deft_robot/robot_profile.hpp"
+#include "geometry_msgs/msg/wrench_stamped.hpp"
 #include "moveit_msgs/srv/servo_command_type.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
@@ -37,6 +39,7 @@
 #include "sensor_msgs/msg/image.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/string.hpp"
+#include "urdf/model.hpp"
 
 namespace deft_lerobot
 {
@@ -87,9 +90,13 @@ public:
         , target_timeout_s_(deft_robot::required<double>(*this, "target_timeout_s"))
         , gripper_deadband_m_(deft_robot::required<double>(*this, "gripper_deadband_m"))
         , gripper_effort_nm_(deft_robot::required<double>(*this, "gripper_effort_nm"))
+        , max_force_n_(deft_robot::required<double>(*this, "max_force_n"))
+        , max_torque_nm_(deft_robot::required<double>(*this, "max_torque_nm"))
+        , wrench_topic_(deft_robot::required<std::string>(*this, "wrench_topic"))
         , endpoint_(deft_robot::required<std::string>(*this, "endpoint"))
         , joints_(withGripper(arm_joints_, gripper_joint_))
         , cameras_(deft_robot::required<std::vector<std::string>>(*this, "cameras"))
+        , continuous_(arm_joints_.size(), false)
         , measured_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , commanded_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
         , effort_(joints_.size(), std::numeric_limits<double>::quiet_NaN())
@@ -140,6 +147,21 @@ public:
                         onImage(i, std::move(msg));
                     }));
         }
+        // Latched: the description comes however late the bridge starts.
+        description_sub_ = create_subscription<std_msgs::msg::String>(
+            "/robot_description",
+            rclcpp::QoS(1).reliable().transient_local(),
+            [this](const std_msgs::msg::String & msg) { onDescription(msg.data); });
+        if (max_force_n_ > 0.0 || max_torque_nm_ > 0.0)
+        {
+            wrench_sub_ = create_subscription<geometry_msgs::msg::WrenchStamped>(
+                wrench_topic_,
+                rclcpp::SensorDataQoS(),
+                [this](const geometry_msgs::msg::WrenchStamped & msg) {
+                    const std::scoped_lock lock(mutex_);
+                    wrench_ = msg.wrench;
+                });
+        }
         // Latched: a marker given before the bridge started still counts.
         episode_sub_ = create_subscription<std_msgs::msg::String>(
             deft_robot::required<std::string>(*this, "episode_topic"),
@@ -182,6 +204,61 @@ private:
         stamp_s_ = rclcpp::Time(msg.header.stamp).seconds();
     }
 
+    void onDescription(const std::string & description)
+    {
+        urdf::Model model;
+        if (!model.initString(description))
+        {
+            RCLCPP_ERROR(get_logger(), "The robot description does not parse as a URDF");
+            return;
+        }
+        std::vector<bool> continuous(arm_joints_.size(), false);
+        std::string names;
+        for (std::size_t i = 0; i < arm_joints_.size(); ++i)
+        {
+            const auto joint = model.getJoint(arm_joints_[i]);
+            continuous[i] = joint && joint->type == urdf::Joint::CONTINUOUS;
+            if (continuous[i])
+            {
+                names += (names.empty() ? "" : ", ") + arm_joints_[i];
+            }
+        }
+        RCLCPP_INFO(
+            get_logger(),
+            "Jogs take these joints the short way round: %s",
+            names.empty() ? "none" : names.c_str());
+        const std::scoped_lock lock(mutex_);
+        continuous_ = std::move(continuous);
+    }
+
+    // Why the force guard stopped the arm, or empty: the wrench off its tare over a limit.
+    [[nodiscard]] std::string overForce() const
+    {
+        if (!wrench_ || !tare_)
+        {
+            return {};
+        }
+        const auto & now = *wrench_;
+        const auto & tare = *tare_;
+        const double force_n = std::hypot(
+            now.force.x - tare.force.x, now.force.y - tare.force.y, now.force.z - tare.force.z);
+        const double torque_nm = std::hypot(
+            now.torque.x - tare.torque.x,
+            now.torque.y - tare.torque.y,
+            now.torque.z - tare.torque.z);
+        if (max_force_n_ > 0.0 && force_n > max_force_n_)
+        {
+            return std::format(
+                "force guard: {:.0f} N at the tool, over {:.0f} N", force_n, max_force_n_);
+        }
+        if (max_torque_nm_ > 0.0 && torque_nm > max_torque_nm_)
+        {
+            return std::format(
+                "force guard: {:.1f} N m at the tool, over {:.1f} N m", torque_nm, max_torque_nm_);
+        }
+        return {};
+    }
+
     void onControllerState(const control_msgs::msg::JointTrajectoryControllerState & msg)
     {
         // What the controller sends the joints: its output where it gives one. The trajectory
@@ -222,6 +299,7 @@ private:
     {
         std::vector<double> target;
         std::vector<double> measured;
+        std::vector<bool> continuous;
         bool switch_to_joint_jog = false;
         {
             const std::scoped_lock lock(mutex_);
@@ -235,10 +313,18 @@ private:
                 active_ = false;
                 target.clear();
             }
+            else if (auto why = overForce(); !why.empty())
+            {
+                // The arm stops with Servo's ramp; targets are refused until a release.
+                active_ = false;
+                fault_ = std::move(why);
+                RCLCPP_ERROR(get_logger(), "%s: the arm stops", fault_.c_str());
+            }
             else
             {
                 target = target_;
                 measured = measured_;
+                continuous = continuous_;
                 switch_to_joint_jog = std::exchange(switch_command_type_, false);
             }
         }
@@ -265,6 +351,7 @@ private:
             msg.velocities = jogVelocities(
                 std::span(target).first(arm),
                 std::span(measured).first(arm),
+                continuous,
                 gain_,
                 max_velocity_rad_s_);
             moveGripper(target.back());
@@ -332,19 +419,45 @@ private:
                 return refuse(positions.error());
             }
             const std::scoped_lock lock(mutex_);
+            if (!fault_.empty())
+            {
+                return refuse(fault_ + " (release to clear)");
+            }
+            const bool guarded = max_force_n_ > 0.0 || max_torque_nm_ > 0.0;
+            if (guarded && !wrench_)
+            {
+                return refuse(
+                    std::format(
+                        "no wrench on {}: the force guard needs deft_estimation's "
+                        "state_estimator",
+                        wrench_topic_));
+            }
             target_ = *positions;
             target_stamp_ = now();
             if (!active_)
             {
                 active_ = true;
                 switch_command_type_ = true;
+                // The tool's load as it starts (the part held, the arm's own error) is no contact.
+                tare_ = wrench_;
             }
+            return ok();
+        }
+        if (command == protocol::kStop)
+        {
+            // A skill takes the arm back: the client's targets are refused until it releases.
+            const std::scoped_lock lock(mutex_);
+            active_ = false;
+            fault_ = "stopped by a skill";
+            RCLCPP_WARN(get_logger(), "Stopped by a skill: the arm stops");
             return ok();
         }
         if (command == protocol::kRelease)
         {
             const std::scoped_lock lock(mutex_);
             target_stamp_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
+            fault_.clear();
+            tare_.reset();
             return ok();
         }
         return refuse(std::format("unknown request '{}'", command));
@@ -410,6 +523,10 @@ private:
     double target_timeout_s_;
     double gripper_deadband_m_;
     double gripper_effort_nm_;
+    // The force guard's limits off the tare (N, N m; 0: that check is off) and its wrench.
+    double max_force_n_;
+    double max_torque_nm_;
+    std::string wrench_topic_;
     std::string endpoint_;
     // The arm's joints then the gripper's: the order of every position frame.
     std::vector<std::string> joints_;
@@ -419,6 +536,11 @@ private:
 
     // Guards everything below, shared by the executor's callbacks and the ZMQ thread.
     std::mutex mutex_;
+    // Which arm joints turn without stops (the URDF's continuous joints).
+    std::vector<bool> continuous_;
+    std::optional<geometry_msgs::msg::Wrench> wrench_;
+    std::optional<geometry_msgs::msg::Wrench> tare_;
+    std::string fault_;
     std::vector<double> measured_;
     std::vector<double> commanded_;
     std::vector<double> effort_;
@@ -438,6 +560,8 @@ private:
         reference_subs_;
     std::vector<rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr> image_subs_;
     rclcpp::Subscription<std_msgs::msg::String>::SharedPtr episode_sub_;
+    rclcpp::Subscription<std_msgs::msg::String>::SharedPtr description_sub_;
+    rclcpp::Subscription<geometry_msgs::msg::WrenchStamped>::SharedPtr wrench_sub_;
     rclcpp::TimerBase::SharedPtr timer_;
     zmq::context_t context_{1};
     // Last: destroyed first, so the server thread stops before what it uses goes.

@@ -193,13 +193,17 @@ class DeftRos(Robot):
             self._bridge.act(targets.tolist())
         return action
 
+    def stop(self) -> None:
+        """Stop the arm, unless passive (the bridge sends no more joint jogs); stay connected."""
+        if self._bridge is not None and not self.config.passive:
+            self._bridge.release()
+
     def disconnect(self) -> None:
         """Stop the arm, unless passive, and close the connection."""
         if self._bridge is None:
             return
         try:
-            if not self.config.passive:
-                self._bridge.release()
+            self.stop()
         finally:
             self._bridge.close()
             self._bridge = None

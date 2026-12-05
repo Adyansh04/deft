@@ -13,7 +13,8 @@ namespace deft_lerobot
 
 /**
  * @brief The frames of the bridge's ZMQ request-reply protocol with LeRobot's plugins.
- * @details Requests: `observe`; `act` and a frame of joint positions; `release`. Replies: `ok`,
+ * @details Requests: `observe`; `act` and a frame of joint positions; `release`; `stop` (a skill
+ * takes the arm back: `act` is refused until a `release`). Replies: `ok`,
  * for `observe` followed by a frame of the state, a frame of the episode marker (UTF-8 text, empty
  * when none was given) and, for each camera, a frame of its name (UTF-8), one of its image's size
  * and one of the image (rgb8, row by row); or `error` and a frame of UTF-8 text. Numbers are
@@ -26,6 +27,7 @@ namespace protocol
 inline constexpr std::string_view kObserve = "observe";
 inline constexpr std::string_view kAct = "act";
 inline constexpr std::string_view kRelease = "release";
+inline constexpr std::string_view kStop = "stop";
 inline constexpr std::string_view kOk = "ok";
 inline constexpr std::string_view kError = "error";
 }  // namespace protocol
@@ -65,6 +67,9 @@ inline constexpr std::string_view kError = "error";
  * @brief Joint velocities that bring the joints to target positions, for Servo's joint jog.
  * @param[in] target Target position of each joint, rad.
  * @param[in] measured Measured position of each joint, rad, the same count.
+ * @param[in] continuous Whether each joint turns without stops: its error is taken the short way
+ * round, so a target a whole turn off its reading does not drive it a turn back. Joints past its
+ * end have stops.
  * @param[in] gain Velocity per unit of position error, 1/s.
  * @param[in] max_velocity_rad_s Largest velocity of a joint, rad/s.
  * @return One velocity per joint, rad/s: the gain times the error, clamped to the cap.
@@ -72,6 +77,7 @@ inline constexpr std::string_view kError = "error";
 [[nodiscard]] std::vector<double> jogVelocities(
     std::span<const double> target,
     std::span<const double> measured,
+    const std::vector<bool> & continuous,
     double gain,
     double max_velocity_rad_s);
 

@@ -104,6 +104,17 @@ its mate (the simulator's ground truth). `run_policy.py` gives the policy the ro
 observation, efforts included, where `lerobot-rollout` keeps only a robot's `.pos` and `.vel`
 state.
 
+As a service (`run_policy.py --serve <robot>_bringup/config/policies.yaml`) it runs a stage's
+policy each time the skills ask (`deft_skills`' `task.policy_stages`): from where they hand the
+part over until the policy has let go of it and backed off for `retreat_s`, or the stage's
+`max_s`. The file gives the endpoint (`tcp://127.0.0.1:5592`, frames `run` and the stage's name;
+the reply `ok`, the steps and when the policy let go, or `error` and why), what the policies
+observe, and per stage the checkpoint, task text, `max_s` and opening. A joint without stops
+(`continuous_joints`) is given to a policy within a turn of zero at the episode's start, as the
+simulator's datasets hold it. The gripper's action in the datasets is its measured opening, so
+the gripper is commanded closed (`knuckle_closed`) while the policy keeps it nearer the opening it
+held the part at than the stage's, and open once it lets go.
+
 A LeRobot policy drives the arm through `deft_ros` without `passive`: its joint targets go
 through Servo, so a target the arm cannot reach without a collision or past a joint limit stops
 it there. `deft_lerobot.py train` hands over to LeRobot's `lerobot-train`, and
@@ -120,12 +131,18 @@ it there. `deft_lerobot.py train` hands over to LeRobot's `lerobot-train`, and
 | `/servo_node/delta_joint_cmds` | `control_msgs/JointJog` | Out, at 100 Hz while targets come |
 | `/servo_node/switch_command_type` | `moveit_msgs/ServoCommandType` | Called: joint jog |
 | `/gripper_controller/gripper_cmd` | `control_msgs/ParallelGripperCommand` | Goals |
+| `/robot_description` | `std_msgs/String` (latched) | In: which joints turn without stops |
+| `/state_estimator/tcp_wrench` (`wrench_topic`) | `geometry_msgs/WrenchStamped` | In, when the force guard is on |
 
 The ZMQ protocol (`include/deft_lerobot/bridge_protocol.hpp`) is request-reply on
-`tcp://127.0.0.1:5590`: `observe`, `act` with the seven targets, `release`. A joint's jog velocity
-is `jog_gain` (10 /s) times its distance to the target, capped at `max_jog_velocity` (1 rad/s);
-when no target has come for `target_timeout_s` (0.5 s) the bridge stops jogging and Servo ramps
-the arm down. Parameters: `config/lerobot_bridge.yaml`, then the robot's profile (its arm's
+`tcp://127.0.0.1:5590`: `observe`, `act` with the seven targets, `release`, `stop`. A joint's jog
+velocity is `jog_gain` (10 /s) times its distance to the target (the short way round for a joint
+the URDF makes continuous), capped at `max_jog_velocity` (1 rad/s); when no target has come for
+`target_timeout_s` (0.5 s) the bridge stops jogging and Servo ramps the arm down. The force guard
+(`max_force_n`, `max_torque_nm`; 0 by default, off) tares `deft_estimation`'s tool wrench when
+the arm starts on a client's targets and stops the arm past either limit; it refuses targets
+without that wrench, and after a trip, until a `release`. `stop`, which a skill sends to take the
+arm back, refuses them the same way. Parameters: `config/lerobot_bridge.yaml`, then the robot's profile (its arm's
 joints and trajectory controller, the gripper's joint and action) and its overlay for the bridge
 (the cameras and their topics, the gripper's deadband and effort, `guarded_controller`), the
 robot's in

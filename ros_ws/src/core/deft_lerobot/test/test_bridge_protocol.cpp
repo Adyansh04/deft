@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <vector>
 
@@ -69,7 +70,7 @@ TEST(BridgeProtocol, JogsTowardsTheTargetUnderTheCap)
 {
     const std::array<double, 3> target{1.0, 0.0, -0.1};
     const std::array<double, 3> measured{0.0, 0.0, 0.0};
-    const auto velocities = jogVelocities(target, measured, 2.0, 0.5);
+    const auto velocities = jogVelocities(target, measured, {}, 2.0, 0.5);
     ASSERT_EQ(velocities.size(), 3U);
     EXPECT_DOUBLE_EQ(velocities[0], 0.5);   // 2 rad/s wanted, capped
     EXPECT_DOUBLE_EQ(velocities[1], 0.0);   // there
@@ -80,9 +81,20 @@ TEST(BridgeProtocol, JogsOnlyTheJointsBothSidesHave)
 {
     const std::array<double, 2> target{1.0, 1.0};
     const std::array<double, 1> measured{0.9};
-    const auto velocities = jogVelocities(target, measured, 1.0, 1.0);
+    const auto velocities = jogVelocities(target, measured, {}, 1.0, 1.0);
     ASSERT_EQ(velocities.size(), 1U);
     EXPECT_NEAR(velocities[0], 0.1, 1e-12);
+}
+
+TEST(BridgeProtocol, TakesAContinuousJointTheShortWayRound)
+{
+    // A target just past the half turn, read on the other side: 6.2 rad ahead or 0.083 rad back.
+    const std::array<double, 2> target{3.1, 3.1};
+    const std::array<double, 2> measured{-3.1, -3.1};
+    const auto velocities = jogVelocities(target, measured, {true, false}, 1.0, 10.0);
+    ASSERT_EQ(velocities.size(), 2U);
+    EXPECT_NEAR(velocities[0], 6.2 - (2.0 * std::numbers::pi), 1e-12);  // back, the short way
+    EXPECT_NEAR(velocities[1], 6.2, 1e-12);                             // stops: the long way
 }
 
 }  // namespace

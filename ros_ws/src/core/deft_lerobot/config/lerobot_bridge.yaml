@@ -23,3 +23,10 @@ lerobot_bridge:
     max_jog_velocity: 1.0
     # The arm stops when no action has come for this long, in s (Servo then ramps it down).
     target_timeout_s: 0.5
+    # The force guard: the tool's wrench (deft_estimation's state_estimator, from the joint
+    # torques) off its value when the arm started on a policy's targets; over either limit the arm
+    # stops and targets are refused until a release (N, N m). 0 turns a check off; with both off
+    # no wrench is needed. The robot's overlay sets them.
+    wrench_topic: "/state_estimator/tcp_wrench"
+    max_force_n: 0.0
+    max_torque_nm: 0.0

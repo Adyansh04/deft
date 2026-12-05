@@ -9,6 +9,7 @@
 #include <cstring>
 #include <expected>
 #include <format>
+#include <numbers>
 #include <span>
 #include <string>
 #include <vector>
@@ -83,6 +84,7 @@ std::expected<std::vector<double>, std::string> decodePositions(
 std::vector<double> jogVelocities(
     std::span<const double> target,
     std::span<const double> measured,
+    const std::vector<bool> & continuous,
     double gain,
     double max_velocity_rad_s)
 {
@@ -90,8 +92,12 @@ std::vector<double> jogVelocities(
     std::vector<double> velocities(joints);
     for (std::size_t i = 0; i < joints; ++i)
     {
-        velocities[i] =
-            std::clamp(gain * (target[i] - measured[i]), -max_velocity_rad_s, max_velocity_rad_s);
+        double error = target[i] - measured[i];
+        if (i < continuous.size() && continuous[i])
+        {
+            error = std::remainder(error, 2.0 * std::numbers::pi);
+        }
+        velocities[i] = std::clamp(gain * error, -max_velocity_rad_s, max_velocity_rad_s);
     }
     return velocities;
 }
