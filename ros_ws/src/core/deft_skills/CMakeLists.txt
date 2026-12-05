@@ -41,6 +41,7 @@ install(TARGETS deft_skills_core
 
 find_package(control_msgs REQUIRED)
 find_package(controller_manager_msgs REQUIRED)
+find_package(cppzmq REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(moveit_msgs REQUIRED)
@@ -72,6 +73,7 @@ add_library(skills_component SHARED
 )
 target_link_libraries(skills_component PRIVATE
   deft_skills_core
+  cppzmq
   deft_robot::deft_robot
   moveit_core::moveit_collision_detection
   cv_bridge::cv_bridge

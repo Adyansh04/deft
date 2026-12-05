@@ -117,6 +117,19 @@ struct StageSettings
      * @brief The longest wait for task_scene's services.
      */
     std::chrono::milliseconds service_timeout{3000};
+
+    /**
+     * @brief The stages a trained policy inserts instead of the scripted moves (deft_lerobot's
+     * run_policy.py serving them at `policy_endpoint`), from where the policy's episodes started
+     * (the goal turned back by the stage's turn, backed off to a guided insert's guide start or by
+     * the approach) until it has let go; the longest that
+     * may take; and the bridge the policy moves the arm through, told to stop when a stage is
+     * cancelled. No stages: every stage is scripted.
+     */
+    std::vector<std::string> policy_stages;
+    std::string policy_endpoint;
+    std::string policy_bridge;
+    std::chrono::milliseconds policy_timeout{120000};
 };
 
 /**
@@ -333,6 +346,8 @@ private:
         const Cancelled & cancelled) const;
     // Closes the fingers on the stage's part and squeezes it.
     [[nodiscard]] Status close(ArmMotion & motion, const Stage & stage) const;
+    // The stage's insertion by its trained policy, through its service.
+    [[nodiscard]] Status learned(const Stage & stage, const Cancelled & cancelled) const;
     [[nodiscard]] Status allow(const Pairs & pairs, bool allowed) const;
     [[nodiscard]] Status attach(const std::string & part, bool attach) const;
 

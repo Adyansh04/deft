@@ -1,21 +1,28 @@
 #include "deft_skills/stage_runner.hpp"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <exception>
 #include <expected>
 #include <format>
 #include <future>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <numbers>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include <Eigen/Geometry>
+#include <zmq.hpp>
+#include <zmq_addon.hpp>
 
 #include "deft_skills/arm_motion.hpp"
 #include "deft_skills/robot_clock.hpp"
@@ -333,6 +340,7 @@ StageRunner::Status StageRunner::place(
     const Cancelled & cancelled) const
 {
     phase("approaching");
+    const bool learned_here = std::ranges::contains(settings_.policy_stages, stage.name);
     const Eigen::Isometry3d start = mate * partOnMate(stage, grasp.start_left);
     const auto above = motion.ik(backedOff(stage, start, stage.approach_m) * grasp.in_part);
     if (!above)
@@ -340,6 +348,11 @@ StageRunner::Status StageRunner::place(
         return std::unexpected(std::format("above {}'s mate: {}", stage.part, above.error()));
     }
     const auto finish = [&]() -> Status {
+        if (learned_here)
+        {
+            phase("inserting (learned)");
+            return learned(stage, cancelled);
+        }
         switch (stage.motion)
         {
             case StageMotion::kScrew:
@@ -426,6 +439,18 @@ StageRunner::Status StageRunner::place(
     {
         in_to = backedOff(stage, start, kTwistGapM);
     }
+    if (learned_here)
+    {
+        // Where the policy's episodes started: the goal turned back by the stage's turn, with no
+        // thread's lift, back along the approach to a guided insert's guide start, else by
+        // approach_m.
+        Eigen::Isometry3d entry = stage.goal;
+        entry.translate(stage.release_m * stage.approach_axis);
+        entry.rotate(Eigen::AngleAxisd(-stageTurn(stage), Eigen::Vector3d::UnitZ()));
+        const bool guided_insert = stage.motion == StageMotion::kInsert && stage.guide;
+        in_to =
+            backedOff(stage, mate * entry, guided_insert ? stage.guide->from_m : stage.approach_m);
+    }
     return motion.toJoints(*above)
         .and_then([&] { return allowed.add(stage.contacts); })
         .and_then([&] { return stopIf(cancelled); })
@@ -440,7 +465,9 @@ StageRunner::Status StageRunner::place(
                 .transform([](double) {});
         })
         .and_then([&]() -> Status {
-            const bool detached = stage.motion == StageMotion::kScrew || stage.guide;
+            // A learned insertion leaves the part in the fingers' frame until it is let go.
+            const bool detached =
+                !learned_here && (stage.motion == StageMotion::kScrew || stage.guide);
             return detached ? Status() : attach(stage.part, false);
         })
         .and_then([&] {
@@ -449,6 +476,75 @@ StageRunner::Status StageRunner::place(
             clear.translation().z() += stage.approach_m;
             return motion.linear(clear);
         });
+}
+
+StageRunner::Status StageRunner::learned(const Stage & stage, const Cancelled & cancelled) const
+{
+    zmq::context_t context(1);
+    zmq::socket_t socket(context, zmq::socket_type::req);
+    socket.set(zmq::sockopt::linger, 0);
+    socket.connect(settings_.policy_endpoint);
+    std::array<zmq::const_buffer, 2> request{zmq::str_buffer("run"), zmq::buffer(stage.name)};
+    static_cast<void>(zmq::send_multipart(socket, request));
+    const auto deadline = std::chrono::steady_clock::now() + settings_.policy_timeout;
+    zmq::pollitem_t item{.socket = socket.handle(), .fd = 0, .events = ZMQ_POLLIN, .revents = 0};
+    while (zmq::poll(&item, 1, std::chrono::milliseconds(200)) == 0)
+    {
+        const bool late = std::chrono::steady_clock::now() > deadline;
+        if (cancelled() || late)
+        {
+            // The arm back from the policy: the bridge refuses its targets from here.
+            zmq::socket_t bridge(context, zmq::socket_type::req);
+            bridge.set(zmq::sockopt::linger, 0);
+            bridge.connect(settings_.policy_bridge);
+            std::array<zmq::const_buffer, 1> stop{zmq::str_buffer("stop")};
+            static_cast<void>(zmq::send_multipart(bridge, stop));
+            zmq::pollitem_t answered{
+                .socket = bridge.handle(), .fd = 0, .events = ZMQ_POLLIN, .revents = 0};
+            if (zmq::poll(&answered, 1, std::chrono::milliseconds(1000)) == 0)
+            {
+                RCLCPP_ERROR(
+                    logger_,
+                    "The bridge at %s did not answer stop",
+                    settings_.policy_bridge.c_str());
+            }
+            return std::unexpected(
+                late ? std::format(
+                           "the {} policy took over {} s",
+                           stage.name,
+                           settings_.policy_timeout.count() / 1000)
+                     : std::string("cancelled"));
+        }
+    }
+    std::vector<zmq::message_t> reply;
+    static_cast<void>(zmq::recv_multipart(socket, std::back_inserter(reply)));
+    if (reply.empty() || reply[0].to_string_view() != "ok" || reply.size() < 3)
+    {
+        return std::unexpected(
+            std::format(
+                "the {} policy failed: {}",
+                stage.name,
+                reply.size() > 1 ? reply[1].to_string() : std::string("no reason given")));
+    }
+    double let_go_s = -1.0;
+    const std::string_view when = reply[2].to_string_view();
+    if (std::from_chars(when.data(), when.data() + when.size(), let_go_s).ec != std::errc())
+    {
+        return std::unexpected(
+            std::format("the {} policy's reply is not a time: {}", stage.name, when));
+    }
+    if (let_go_s < 0.0)
+    {
+        return std::unexpected(
+            std::format("the {} policy did not let go of {} in time", stage.name, stage.part));
+    }
+    RCLCPP_INFO(
+        logger_,
+        "The %s policy let go of %s after %.1f s",
+        stage.name.c_str(),
+        stage.part.c_str(),
+        let_go_s);
+    return {};
 }
 
 std::expected<double, std::string> StageRunner::check(const Stage & stage) const

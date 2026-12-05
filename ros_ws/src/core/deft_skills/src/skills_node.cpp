@@ -405,6 +405,18 @@ private:
         t.goal_tolerance_m = param<double>("task.goal_tolerance_m");
         t.goal_tolerance_rad = degToRad(param<double>("task.goal_tolerance_deg"));
         t.service_timeout = motion_settings_.service_wait;
+        for (const auto name : std::views::split(param<std::string>("task.policy_stages"), ','))
+        {
+            std::string stage(name.begin(), name.end());
+            std::erase(stage, ' ');
+            if (!stage.empty())
+            {
+                t.policy_stages.push_back(std::move(stage));
+            }
+        }
+        t.policy_endpoint = param<std::string>("task.policy_endpoint");
+        t.policy_bridge = param<std::string>("task.policy_bridge");
+        t.policy_timeout = msOf(param<double>("task.policy_timeout_s"));
         if (!task_file.empty())
         {
             const std::ifstream file(task_file);

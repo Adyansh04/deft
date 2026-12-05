@@ -152,3 +152,11 @@
       settle_s: 1.0
       goal_tolerance_m: 0.003
       goal_tolerance_deg: 20.0
+      # The stages a trained policy inserts instead of the scripted moves, comma separated (empty:
+      # all scripted): deft_lerobot's run_policy.py serves them at policy_endpoint; an insertion
+      # may take policy_timeout_s, seconds; a cancel tells the bridge it moves the arm through to
+      # stop.
+      policy_stages: ""
+      policy_endpoint: "tcp://127.0.0.1:5592"
+      policy_bridge: "tcp://127.0.0.1:5590"
+      policy_timeout_s: 120.0
