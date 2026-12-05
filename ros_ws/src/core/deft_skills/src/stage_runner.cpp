@@ -544,6 +544,9 @@ StageRunner::Status StageRunner::learned(const Stage & stage, const Cancelled & 
         stage.name.c_str(),
         stage.part.c_str(),
         let_go_s);
+    // The bridge pauses Servo as the policy ends, but asynchronously: a move started at once can
+    // still be preempted by its last commands.
+    sleepFor(clock_, rclcpp::Duration::from_seconds(0.5));
     return {};
 }
 
