@@ -142,6 +142,7 @@ def generate_launch_description():
             spawner('gripper_controller', IfCondition(motion)),
             # Inactive until a skill switches it in for a guarded move.
             spawner('guarded_motion_controller', IfCondition(motion), inactive=True),
+            spawner('policy_position_controller', IfCondition(motion), inactive=True),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     PathJoinSubstitution(

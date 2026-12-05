@@ -9,10 +9,11 @@ lerobot_bridge:
     # of the 2F-85's knuckle); its grip force, N.
     gripper_deadband_m: 0.01
     gripper_effort_nm: 40.0
-    # The learned insertions press parts together: their targets go to the arm's trajectory
-    # controller as the lab's position drives took them, not through Servo, which slows the arm
-    # near the parts.
-    command_path: "trajectory"
+    # The learned insertions press parts together and screw the nut on: their targets go to the
+    # joints as the lab's position drives took them (controllers.yaml's policy_position_controller),
+    # not through Servo, which slows the arm near the parts.
+    command_path: "position"
+    position_controller: "policy_position_controller"
     # Guarded moves, screws and twists drive the arm through this controller (bringup's
     # controllers.yaml): its controller_state then carries the commands.
     guarded_controller: guarded_motion_controller

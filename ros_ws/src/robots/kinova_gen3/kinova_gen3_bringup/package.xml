@@ -13,6 +13,7 @@
   <exec_depend>joint_state_broadcaster</exec_depend>
   <!-- hardware:=isaac: the simulator over its joint topics. -->
   <exec_depend>joint_state_topic_hardware_interface</exec_depend>
+  <exec_depend>forward_command_controller</exec_depend>
   <exec_depend>joint_trajectory_controller</exec_depend>
   <exec_depend>kinova_gen3_description</exec_depend>
   <exec_depend>kinova_gen3_moveit_config</exec_depend>
