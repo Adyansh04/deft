@@ -530,11 +530,14 @@ TEST_F(TreeLoads, AssembleStagesRunsTheStagesInOrderUntilOneFails)
     const Entries entries{{"stages", "ring;collar;pin;cap"}};
     EXPECT_EQ(missions.run("AssembleStages", entries), kOk);
     EXPECT_EQ(stages, (std::vector<std::string>{"ring", "collar", "pin", "cap"}));
+    // Each stage starts from ready, as its episodes were recorded.
+    EXPECT_EQ(missions.count("to_ready"), 4);
     EXPECT_EQ(missions.count("done"), 1);
     // A failed stage ends the run back at ready: the later stages never run.
     stages.clear();
     failing = "collar";
     EXPECT_EQ(missions.run("AssembleStages", entries), kNo);
     EXPECT_EQ(stages, (std::vector<std::string>{"ring", "collar"}));
+    EXPECT_EQ(missions.count("to_ready"), 6);
     EXPECT_EQ(missions.count("back_to_ready"), 1);
 }
