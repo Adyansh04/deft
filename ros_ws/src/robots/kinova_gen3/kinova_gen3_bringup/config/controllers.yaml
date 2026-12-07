@@ -32,6 +32,10 @@ arm_controller:
       stopped_velocity_tolerance: 0.02
     # MoveIt Servo streams short trajectories that end moving; MoveIt's own end at rest.
     allow_nonzero_velocity_at_trajectory_end: true
+    # Taking the arm back from another controller (a guarded move or screw, a learned insertion),
+    # it holds where the joints are: their last command counts joint_7's turns, and from that it
+    # would turn the wrist back round by the turns a screw made.
+    set_last_command_interface_value_as_state_on_activation: false
 
 gripper_controller:
   ros__parameters:
