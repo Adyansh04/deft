@@ -486,11 +486,13 @@ StageRunner::Status StageRunner::learned(const Stage & stage, const Cancelled & 
     socket.connect(settings_.policy_endpoint);
     std::array<zmq::const_buffer, 2> request{zmq::str_buffer("run"), zmq::buffer(stage.name)};
     static_cast<void>(zmq::send_multipart(socket, request));
-    const auto deadline = std::chrono::steady_clock::now() + settings_.policy_timeout;
+    // On the robot's clock, as the policy's episode runs: a simulator slower than the wall clock
+    // takes longer to run one.
+    const rclcpp::Time deadline = clock_->now() + rclcpp::Duration(settings_.policy_timeout);
     zmq::pollitem_t item{.socket = socket.handle(), .fd = 0, .events = ZMQ_POLLIN, .revents = 0};
     while (zmq::poll(&item, 1, std::chrono::milliseconds(200)) == 0)
     {
-        const bool late = std::chrono::steady_clock::now() > deadline;
+        const bool late = clock_->now() > deadline;
         if (cancelled() || late)
         {
             // The arm back from the policy: the bridge refuses its targets from here.

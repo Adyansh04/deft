@@ -118,7 +118,8 @@ A stage named in `task.policy_stages` (comma separated, empty by default) is ins
 trained policy instead: the part goes in a straight line to where the policy's episodes started
 (the goal turned back by the stage's turn, backed off to a guided insert's guide start or by
 `approach_m`), then `deft_lerobot`'s `run_policy.py --serve` at `task.policy_endpoint` runs the
-policy until it has let go, for at most `task.policy_timeout_s`. A cancel, or that time passing,
+policy until it has let go, for at most `task.policy_timeout_s` of the robot's clock (the
+simulator's in simulation). A cancel, or that time passing,
 sends the bridge at `task.policy_bridge` `stop`, which takes the arm back from the policy.
 
 The fingers then open, the arm rises and the part's pose in the scene is checked against its
