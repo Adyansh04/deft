@@ -71,6 +71,14 @@ TEST(TaskStages, ReadsEachStageWithItsGoalAndMate)
     EXPECT_NEAR(stages[2].twist_rad, -std::numbers::pi / 6.0, 1e-12);
 }
 
+TEST(TaskStages, APartsContactsLeaveOutPairsWithoutIt)
+{
+    Stage stage;
+    stage.part = "shaft";
+    stage.contacts = {{"shaft", "base"}, {"finger_tip", "base"}, {"tray", "shaft"}};
+    EXPECT_EQ(partContacts(stage), (std::vector<std::string>{"base", "tray"}));
+}
+
 TEST(TaskStages, GraspPointsTheGripperDownWithTheFingersAcrossTheFlats)
 {
     const Stage ring = parseStages(kTask)[0];

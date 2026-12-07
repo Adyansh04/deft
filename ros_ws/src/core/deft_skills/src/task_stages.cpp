@@ -218,6 +218,23 @@ std::vector<Stage> parseStages(std::string_view task_yaml)
     return stages;
 }
 
+std::vector<std::string> partContacts(const Stage & stage)
+{
+    std::vector<std::string> others;
+    for (const auto & [first, second] : stage.contacts)
+    {
+        if (first == stage.part)
+        {
+            others.push_back(second);
+        }
+        else if (second == stage.part)
+        {
+            others.push_back(first);
+        }
+    }
+    return others;
+}
+
 double stageTurn(const Stage & stage)
 {
     switch (stage.motion)

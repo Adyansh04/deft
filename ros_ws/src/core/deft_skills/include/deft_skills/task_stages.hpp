@@ -103,6 +103,14 @@ struct Stage
 [[nodiscard]] std::vector<Stage> parseStages(std::string_view task_yaml);
 
 /**
+ * @brief What a stage's part may touch: the other member of each contact pair that names it.
+ * @param[in] stage The stage.
+ * @return Parts and robot links, in the order of `contacts`; pairs without the part, such as a
+ * fingertip on the mate, are left out.
+ */
+[[nodiscard]] std::vector<std::string> partContacts(const Stage & stage);
+
+/**
  * @brief The whole turn of a stage's motion about the goal's z.
  * @param[in] stage The stage.
  * @return Radians, negative clockwise seen from above: minus the screw's turns, the twist, or 0.

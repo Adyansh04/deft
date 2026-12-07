@@ -313,7 +313,11 @@ std::expected<StageRunner::Grasp, std::string> StageRunner::inHand(
     {
         return std::unexpected(held.error());
     }
-    if (!poses || !poses->contains(stage.part))
+    if (!poses)
+    {
+        return std::unexpected(poses.error());
+    }
+    if (!poses->contains(stage.part))
     {
         return std::unexpected(
             std::format("{} is not in MoveIt's scene to see in the fingers", stage.part));
@@ -476,13 +480,15 @@ StageRunner::Status StageRunner::place(
                 return {};
             }
             // A learned insertion can end with the fingertips on what the part went into (a nut
-            // run down to its base): the arm backs off from there.
+            // run down to its base): the arm backs off from there. Only the part's own contacts:
+            // a pair of two robot links would be forbidden again when the stage ends, against the
+            // SRDF.
             Pairs fingers;
-            for (const auto & [part, other] : stage.contacts)
+            for (const auto & other : partContacts(stage))
             {
                 for (const auto & link : settings_.touch_links)
                 {
-                    fingers.emplace_back(link, part == stage.part ? other : part);
+                    fingers.emplace_back(link, other);
                 }
             }
             return allowed.add(fingers);
@@ -1109,7 +1115,11 @@ std::expected<Eigen::Isometry3d, std::string> StageRunner::seen(
 {
     sleepFor(clock_, rclcpp::Duration(settings_.scene_settle));
     const auto poses = scene_->objectPoses({stage.part});
-    if (!poses || !poses->contains(stage.part))
+    if (!poses)
+    {
+        return std::unexpected(poses.error());
+    }
+    if (!poses->contains(stage.part))
     {
         return std::unexpected(std::format("MoveIt's scene has no {} in the world", stage.part));
     }
