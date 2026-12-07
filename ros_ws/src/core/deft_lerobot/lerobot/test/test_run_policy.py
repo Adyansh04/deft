@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from run_policy import Gripper, is_holding, turn_offsets
+from run_policy import Gripper, has_opened, is_holding, turn_offsets
 
 
 def test_turn_offsets_bring_continuous_joints_within_half_a_turn() -> None:
@@ -30,3 +30,12 @@ def test_turn_offsets_are_whole_turns() -> None:
 def test_is_holding_until_nearer_the_open_knuckle(action: float, holding: bool) -> None:
     # The shaft: held at 0.661 rad in the training data, open at 0.573 rad.
     assert is_holding(action, Gripper(open=0.573, closed=0.8, held=0.661)) is holding
+
+
+@pytest.mark.parametrize(
+    ('knuckle', 'opened'),
+    [(0.231, False), (0.213, False), (0.17, False), (0.15, True), (0.110, True), (0.0, True)],
+)
+def test_has_opened_once_the_knuckle_is_nearer_the_open_one(knuckle: float, opened: bool) -> None:
+    # gear_b: held at 0.213 rad in the training data, opened off the part at 0.110.
+    assert has_opened(knuckle, Gripper(open=0.110, closed=0.8, held=0.213)) is opened

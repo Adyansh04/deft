@@ -197,7 +197,9 @@ public:
                 const std::scoped_lock lock(mutex_);
                 episode_ = msg.data;
             });
-        timer_ = create_wall_timer(std::chrono::duration<double>(period_s_), [this] { jog(); });
+        // On the node's clock, the simulator's under use_sim_time: the ramps' rates are the arm's,
+        // however fast the simulator runs.
+        timer_ = create_timer(std::chrono::duration<double>(period_s_), [this] { jog(); });
         server_ = std::jthread([this](const std::stop_token & stop) { serve(stop); });
         RCLCPP_INFO(
             get_logger(),

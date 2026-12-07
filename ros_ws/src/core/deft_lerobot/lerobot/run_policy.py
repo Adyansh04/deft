@@ -18,6 +18,12 @@ robot's whole observation, as the recorder stored it. In a service's episodes:
   the gripper is commanded closed (``knuckle_closed``, squeezing as the skills' grasp does), and
   open once the policy lets go. The stack's own grip squeezes tighter than the simulator's data
   held, so the measured opening is no reference.
+- Once the policy lets go, the arm holds where it is until the gripper has opened off the part
+  (``release_s`` at most), and the episode ends there: the gripper opens slower than in the
+  training data, and backing off at once would pull the part along. The skills back off after.
+- Steps follow the robot's clock (its joint states' stamps), as the policy's training steps did
+  the simulator's: a simulator running slower than the wall clock gets a step every 1/fps of its
+  own time. An episode whose clock stands still ends.
 
 Runs in LeRobot's environment, from here:
 
@@ -52,6 +58,11 @@ from lerobot_robot_deft import DeftRos, DeftRosConfig
 from lerobot_robot_deft.deft_ros import JOINTS
 
 log = logging.getLogger('run_policy')
+
+#: The shortest wait before the robot is asked again whether its clock reached the next step, s.
+POLL_S = 0.005
+#: How long the robot's clock may stand still before an episode ends, s (wall clock).
+STALL_S = 5.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +110,16 @@ def is_holding(action: float, gripper: Gripper) -> bool:
     return abs(action - gripper.held) < abs(action - gripper.open)
 
 
+def has_opened(knuckle: float, gripper: Gripper) -> bool:
+    """Return whether the gripper has opened off the part: its knuckle nearer the open one.
+
+    Args:
+        knuckle: The gripper's measured knuckle, rad (larger is more closed).
+        gripper: The stage's gripper settings.
+    """
+    return abs(knuckle - gripper.open) < abs(knuckle - gripper.held)
+
+
 @dataclass
 class Policy:
     """A loaded policy with its processors."""
@@ -129,7 +150,7 @@ def run_episode(
     fps: int,
     continuous: np.ndarray,
     gripper: Gripper | None = None,
-    retreat_s: float = 0.0,
+    release_s: float = 0.0,
 ) -> Episode:
     """Run the policy on the robot from its present state, at ``fps``, and stop the arm.
 
@@ -137,11 +158,11 @@ def run_episode(
         robot: The connected robot.
         policy: The loaded policy.
         task: The episodes' task text.
-        max_s: The longest the episode runs, s.
-        fps: Actions a second.
+        max_s: The longest the episode runs, s of the robot's clock.
+        fps: Actions a second of the robot's clock.
         continuous: Which of the robot's joints have no stops.
         gripper: The stage's gripper settings; None sends the gripper action as it comes.
-        retreat_s: How long the policy runs on after it let go (it backs off), s.
+        release_s: The longest the arm holds, once the policy let go, for the gripper to open, s.
 
     Returns:
         What the episode did.
@@ -151,50 +172,72 @@ def run_episode(
     policy.policy.reset()
     period_s = 1.0 / fps
     offsets = None
+    # The arm's targets while the gripper opens, once the policy let go (robot's turns).
+    hold = None
     let_go = -1
+    released_s = 0.0
     steps = 0
-    started = time.perf_counter()
-    next_s = started
+    started_s = next_s = stamp_s = None
+    moved = time.perf_counter()
     try:
-        while time.perf_counter() - started < max_s:
-            frame = build_dataset_frame(features, robot.get_observation(), OBS_STR)
+        while True:
+            reading = robot.get_observation()
+            now_s = robot.last_observation.stamp_s
+            if stamp_s is None or now_s > stamp_s:
+                stamp_s, moved = now_s, time.perf_counter()
+            elif time.perf_counter() - moved > STALL_S:
+                log.warning("The robot's clock stood still for %.0f s: the episode ends", STALL_S)
+                break
+            if started_s is None:
+                started_s = next_s = now_s
+            if now_s < next_s:
+                # The robot's clock runs no faster than the wall's, so the time left is the least
+                # to wait; each observation carries the camera's image.
+                time.sleep(max(POLL_S, min(next_s - now_s, period_s)))
+                continue
+            if now_s - started_s >= max_s:
+                break
+            next_s += period_s
+            if next_s <= now_s:
+                # A late step is not caught up with a burst.
+                next_s = now_s + period_s
+            frame = build_dataset_frame(features, reading, OBS_STR)
             if offsets is None:
                 offsets = turn_offsets(frame[OBS_STATE][:joints], continuous)
             frame[OBS_STATE][:joints] += offsets
             # Read before inference, which turns the frame's arrays into tensors in place.
             state = np.array(frame[OBS_STATE][:joints])
-            with torch.inference_mode():
-                observation = prepare_observation_for_inference(
-                    frame, torch.device(policy.device), task, robot.name
-                )
-                transition = policy_output_to_transition(
-                    policy.policy.select_action(policy.preprocessor(observation))
-                )
-                action = policy.postprocessor(transition_to_policy_action(transition))
-            values = action.squeeze(0).cpu().numpy().astype(float)
-            if steps % fps == 0:
-                log.info('%3d s: action - state %s', steps // fps, np.round(values - state, 3))
-            values -= offsets
-            if gripper is not None:
-                if let_go < 0 and not is_holding(values[-1], gripper):
-                    let_go = steps
-                # Once let go the part stays let go: closing again could pull it back out.
-                values[-1] = gripper.open if let_go >= 0 else gripper.closed
+            if hold is not None:
+                if has_opened(state[-1], gripper) or now_s - released_s >= release_s:
+                    break
+                values = np.r_[hold, gripper.open]
+            else:
+                with torch.inference_mode():
+                    observation = prepare_observation_for_inference(
+                        frame, torch.device(policy.device), task, robot.name
+                    )
+                    transition = policy_output_to_transition(
+                        policy.policy.select_action(policy.preprocessor(observation))
+                    )
+                    action = policy.postprocessor(transition_to_policy_action(transition))
+                values = action.squeeze(0).cpu().numpy().astype(float)
+                if steps % fps == 0:
+                    log.info('%3d s: action - state %s', steps // fps, np.round(values - state, 3))
+                values -= offsets
+                if gripper is not None and not is_holding(values[-1], gripper):
+                    let_go, released_s = steps, now_s
+                    hold = state[:-1] - offsets[:-1]
+                    values = np.r_[hold, gripper.open]
+                elif gripper is not None:
+                    values[-1] = gripper.closed
             robot.send_action(
                 {f'{joint}.pos': float(v) for joint, v in zip(JOINTS, values, strict=True)}
             )
             steps += 1
-            if let_go >= 0 and steps - let_go >= retreat_s * fps:
-                break
-            next_s += period_s
-            delay_s = next_s - time.perf_counter()
-            if delay_s > 0:
-                time.sleep(delay_s)
-            else:
-                next_s = time.perf_counter()
     finally:
         robot.stop()
-    log.info('Ran %d steps in %.0f s, let go at %d', steps, time.perf_counter() - started, let_go)
+    ran_s = (stamp_s - started_s) if stamp_s is not None else 0.0
+    log.info("Ran %d steps in %.0f s of the robot's clock, let go at %d", steps, ran_s, let_go)
     return Episode(steps, let_go)
 
 
@@ -236,7 +279,7 @@ def serve(config_path: Path) -> None:
                     closed=float(config['knuckle_closed']),
                     held=float(stage['held_knuckle']),
                 ),
-                retreat_s=float(config['retreat_s']),
+                release_s=float(config['release_s']),
             )
             let_go_s = episode.let_go / config['fps'] if episode.let_go >= 0 else -1.0
             reply = [b'ok', str(episode.steps).encode(), f'{let_go_s:.2f}'.encode()]
