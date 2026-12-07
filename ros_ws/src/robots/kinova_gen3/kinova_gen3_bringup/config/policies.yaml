@@ -12,10 +12,11 @@ effort: false
 fps: 15
 # Joints without stops: given to a policy within a turn of zero, as the simulator's data holds them.
 continuous_joints: [joint_1, joint_3, joint_5, joint_7]
-# The 2F-85's knuckle while a policy holds the part (closed: it squeezes), rad; how long a policy
-# backs off after it let go, s.
+# The 2F-85's knuckle while a policy holds the part (closed: it squeezes), rad; the longest the
+# arm holds, once a policy let go, for the gripper to open off the part, s (its knuckle moves at
+# 0.5 rad/s: about 1.4 s from closed).
 knuckle_closed: 0.8
-retreat_s: 2.0
+release_s: 3.0
 # Per stage: the policy, the episodes' task text, the longest an insertion runs (the lab episode's,
 # s), the knuckle opened off the part (its width plus 10 mm) and on it in the training data (its
 # width), rad.
