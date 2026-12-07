@@ -119,11 +119,13 @@ trained policy instead: the part goes in a straight line to where the policy's e
 (the goal turned back by the stage's turn, backed off to a guided insert's guide start or by
 `approach_m`), then `deft_lerobot`'s `run_policy.py --serve` at `task.policy_endpoint` runs the
 policy until it has let go, for at most `task.policy_timeout_s` of the robot's clock (the
-simulator's in simulation). A cancel, or that time passing,
-sends the bridge at `task.policy_bridge` `stop`, which takes the arm back from the policy.
+simulator's in simulation). A cancel, or that time passing, sends the bridge at
+`task.policy_bridge` `stop`, which takes the arm back from the policy.
 
 The fingers then open, the arm rises and the part's pose in the scene is checked against its
-goal (`task.goal_tolerance_m`, `task.goal_tolerance_deg`). The fingers may touch the part, and the
+goal (`task.goal_tolerance_m`, `task.goal_tolerance_deg`). After a learned insertion the arm
+rises with the fingers (`touch_links`) allowed to touch what the part went into: a policy can end
+with the fingertips on it, a nut run down to its base. The fingers may touch the part, and the
 stage's contacts are allowed, only while the stage runs. The part's goal and the path to it come
 from the task, its pose and its mate's from the scene: ground truth in the simulator.
 

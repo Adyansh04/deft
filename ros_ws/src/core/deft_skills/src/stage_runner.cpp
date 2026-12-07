@@ -470,6 +470,23 @@ StageRunner::Status StageRunner::place(
                 !learned_here && (stage.motion == StageMotion::kScrew || stage.guide);
             return detached ? Status() : attach(stage.part, false);
         })
+        .and_then([&]() -> Status {
+            if (!learned_here)
+            {
+                return {};
+            }
+            // A learned insertion can end with the fingertips on what the part went into (a nut
+            // run down to its base): the arm backs off from there.
+            Pairs fingers;
+            for (const auto & [part, other] : stage.contacts)
+            {
+                for (const auto & link : settings_.touch_links)
+                {
+                    fingers.emplace_back(link, part == stage.part ? other : part);
+                }
+            }
+            return allowed.add(fingers);
+        })
         .and_then([&] {
             phase("retreating");
             Eigen::Isometry3d clear = motion.tcpPose();
