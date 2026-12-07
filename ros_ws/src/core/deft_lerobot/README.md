@@ -150,10 +150,12 @@ rad/s). Through the position controller (`command_path: position`, a forward con
 positions that the bridge switches in for a client's control and back to the trajectory controller
 after it), each joint's reference starts at its measured position and steps towards the target at up
 to `max_jog_velocity`, never more than `max_lead_rad` (0.1 rad) off the measured position, so a
-blocked joint presses with a bounded command. Targets and references count turns: the bridge counts
-a joint without stops' turns however the joint states give it, and `run_policy.py` puts a policy's
-targets on the robot's turn, so a screw's target, turns away, is reached the long way (the
-trajectory controller keeps such a joint within half a turn and cannot follow a stream across it).
+blocked joint presses with a bounded command. Targets and references count turns during a
+client's control: from the joint state as control starts, which is where ros2_control's command
+limits take the controller's commands from, the bridge counts a joint without stops' turns, and
+`run_policy.py` puts a policy's targets on that turn, so a screw's target, turns away, is reached
+the long way (the trajectory controller keeps such a joint within half a turn and cannot follow a
+stream across it). Between controls the bridge reports such a joint as the joint states give it.
 When no target has come for `target_timeout_s` (0.5 s) the bridge stops: Servo ramps the arm down,
 or the controller holds it where it is. Each time a client takes control the gripper's goal is sent
 again, since the skills may have moved the gripper meanwhile. The force guard (`max_force_n`,

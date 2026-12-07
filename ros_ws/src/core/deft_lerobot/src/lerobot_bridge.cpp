@@ -233,8 +233,12 @@ private:
             if (joint != joints_.end())
             {
                 const auto k = static_cast<std::size_t>(std::distance(joints_.begin(), joint));
-                // A joint without stops counts its turns, as targets do, however the states give it.
-                const bool turns = k < continuous_.size() && continuous_[k] && !std::isnan(raw_[k]);
+                // A joint without stops counts its turns while a client moves the arm, from the
+                // reading as control starts: ros2_control limits each command against the reading
+                // its controller started from, and a command whole turns away from it spins the
+                // joint at its velocity limit until it gets there.
+                const bool turns =
+                    controlled_ && k < continuous_.size() && continuous_[k] && !std::isnan(raw_[k]);
                 measured_[k] =
                     turns ? countTurns(measured_[k], raw_[k], msg.position[i]) : msg.position[i];
                 raw_[k] = msg.position[i];
