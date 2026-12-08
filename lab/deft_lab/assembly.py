@@ -110,8 +110,10 @@ class StageCfg:
     #: The part's start off its approach across it, m, and about it, rad (uniform, each way).
     start_xy_noise_m: float = 0.002
     start_yaw_noise_rad: float = 0.035
-    #: The part's offset in the fingers from its grasp, m (uniform, each way).
-    in_hand_noise_m: float = 0.001
+    #: The part's offset in the fingers from its grasp, m (uniform, each way): the stack's picks
+    #: leave a part 1.5-1.6 mm off its grasp, and a nut policy trained on 1 mm seated 11 of 16 at
+    #: 2 mm.
+    in_hand_noise_m: float = 0.0025
     #: How far the expert turns the part each way about its approach while it is blocked, rad
     #: (a gear finding its mate's teeth); 0 for none.
     search_turn_rad: float = 0.0
