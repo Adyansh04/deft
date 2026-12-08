@@ -20,8 +20,10 @@ app:
   mode: control
   # physx or newton (MuJoCo-Warp); PHYSICS_ENGINE overrides this.
   engine: physx
-  # Where each engine runs: PhysX's articulations on the CPU, Newton (Warp) on the GPU.
-  device: {physx: cpu, newton: cuda}
+  # Where each engine runs. PhysX on the GPU: the task's parts are signed-distance-field
+  # colliders (task.yaml collision: sdf), which PhysX collides only on its GPU pipeline, as Isaac
+  # Lab runs them; on the CPU a nut never follows its thread.
+  device: {physx: cuda, newton: cuda}
   # Physics steps a second: the joint loop and /clock run at this rate (controllers.yaml's
   # update_rate; the real arm's loop runs at 1 kHz).
   physics_hz: 240
