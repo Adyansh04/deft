@@ -31,6 +31,8 @@ services:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-42}
       RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}
       ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      # Fast DDS's default transports on 8 MB sockets (docker/dev/fastdds.xml).
+      FASTDDS_DEFAULT_PROFILES_FILE: /deft/docker/dev/fastdds.xml
       PIPER_CAN: ${PIPER_CAN:-can_follower}
       DISPLAY: ${DISPLAY:-:0}
       QT_X11_NO_MITSHM: "1"
