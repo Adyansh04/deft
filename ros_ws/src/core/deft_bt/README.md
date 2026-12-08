@@ -30,6 +30,7 @@ Missions (`trees/missions`), each with its keys in the file's `TreeNodesModel`:
 | `ClearWorkspace` | `object`, `region` | Moves every match to a region until a look finds none |
 | `ArmToPose` | `pose` | Moves the arm to an SRDF state |
 | `AssembleStages` | `stages` (`;`-separated) | Runs a contact task's stages in order, each from `ready` as its episodes were recorded; the first that fails ends the run back at `ready` |
+| `DisassembleStages` | `stages` (`;`-separated, the reverse of the order they went on) | Takes a contact task's stages apart in that order (`RunStage` `take_apart`), each part back where it lay before; the first that fails ends the run back at `ready` |
 
 Subtrees (`trees/library`): `PickFromTable` (three tries, looking again after each failed one) and
 `PlaceOnTable` (two tries). Both end with the arm back at `ready` when every try fails. A skill

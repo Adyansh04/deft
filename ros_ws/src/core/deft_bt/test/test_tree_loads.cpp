@@ -515,6 +515,32 @@ TEST_F(TreeLoads, SortObjectsSkipsAnObjectNotNamed)
     EXPECT_EQ(sort("blue cube"), (std::vector<std::string>{"left", "middle", "right"}));
 }
 
+TEST_F(TreeLoads, DisassembleStagesTakesTheStagesApartInOrderUntilOneFails)
+{
+    std::vector<std::string> stages;
+    std::string failing;
+    Missions missions([&](const std::string & name, BT::TreeNode & leaf) {
+        if (name == "take_apart")
+        {
+            EXPECT_TRUE(leaf.getInput<bool>("take_apart").value());
+            stages.push_back(leaf.getInput<std::string>("stage").value());
+            return stages.back() == failing ? kNo : kOk;
+        }
+        return kOk;
+    });
+    const Entries entries{{"stages", "cap;pin;collar;ring"}};
+    EXPECT_EQ(missions.run("DisassembleStages", entries), kOk);
+    EXPECT_EQ(stages, (std::vector<std::string>{"cap", "pin", "collar", "ring"}));
+    EXPECT_EQ(missions.count("to_ready"), 4);
+    EXPECT_EQ(missions.count("done"), 1);
+    stages.clear();
+    failing = "pin";
+    EXPECT_EQ(missions.run("DisassembleStages", entries), kNo);
+    EXPECT_EQ(stages, (std::vector<std::string>{"cap", "pin"}));
+    EXPECT_EQ(missions.count("to_ready"), 6);
+    EXPECT_EQ(missions.count("back_to_ready"), 1);
+}
+
 TEST_F(TreeLoads, AssembleStagesRunsTheStagesInOrderUntilOneFails)
 {
     std::vector<std::string> stages;
