@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -55,6 +56,14 @@ constexpr double kProbeTurnRad = 0.2;
 // The most moves a guided insert makes to align its part out of contact; each one starts from the
 // part as seen and the grasp as held, so a few close in on it.
 constexpr int kAlignMoves = 4;
+// A part turned off its seat is back at its entry within this turn (a twist's slots over their
+// lugs), radians, or this far below where its thread starts (a screw), m.
+constexpr double kTurnedOffRad = 0.02;
+constexpr double kUnscrewedM = 0.0002;
+// Moves a turn off makes beyond those its turn needs, to make up for the fingers slipping.
+constexpr int kTurnOffRetries = 4;
+// A part that comes off with the fingers stays within this of how they held it, m.
+constexpr double kStayedM = 0.01;
 
 /// The goal's turn of a part's symmetry nearest how the part sits in the goal's frame.
 Eigen::Isometry3d goalTurn(const Stage & stage, const Eigen::Isometry3d & in_goal)
@@ -251,6 +260,323 @@ std::expected<double, std::string> StageRunner::run(
     }
     phase("checking");
     return check(stage);
+}
+
+std::expected<double, std::string> StageRunner::takeApart(
+    ArmMotion & motion, const std::string & name, const Phase & phase, const Cancelled & cancelled)
+{
+    const auto found = std::ranges::find(stages_, name, &Stage::name);
+    if (found == stages_.end())
+    {
+        return std::unexpected(std::format("the task has no stage {}", name));
+    }
+    const Stage & stage = *found;
+    if (!stage.start)
+    {
+        return std::unexpected(
+            std::format("the task gives {} no start (scene.start) to take it back to", stage.part));
+    }
+    phase("locating");
+    std::vector<std::string> names{stage.part, stage.mate};
+    if (!stage.support.empty() && stage.support != stage.mate)
+    {
+        names.push_back(stage.support);
+    }
+    const auto poses = scene_->objectPoses(names);
+    if (!poses)
+    {
+        return std::unexpected(poses.error());
+    }
+    for (const auto & object : names)
+    {
+        if (!poses->contains(object))
+        {
+            return std::unexpected(std::format("MoveIt's scene has no {} in the world", object));
+        }
+    }
+    const Eigen::Isometry3d part = poses->at(stage.part);
+    const Eigen::Isometry3d support =
+        stage.support.empty() ? Eigen::Isometry3d::Identity() : poses->at(stage.support);
+    // Let go a little above where it lay: it settles into its pocket instead of being pressed in.
+    Eigen::Isometry3d laid = support * *stage.start;
+    laid.translation().z() += settings_.drop_m;
+    // Back along the TCP's z, which points into the part.
+    const auto above = [this](const Eigen::Isometry3d & tcp) -> Eigen::Isometry3d {
+        return tcp * Eigen::Translation3d(0.0, 0.0, -settings_.pregrasp_m);
+    };
+    std::optional<Grasp> chosen;
+    std::string why;
+    for (const auto & in_part : stageGrasps(stage))
+    {
+        auto joints = motion.ik(above(part * in_part));
+        if (!joints)
+        {
+            why = std::format("above {}: {}", stage.part, joints.error());
+            continue;
+        }
+        if (auto over = motion.ik(above(laid * in_part)); !over)
+        {
+            why = std::format("above its start: {}", over.error());
+            continue;
+        }
+        chosen = Grasp{.in_part = in_part, .pregrasp = std::move(*joints)};
+        break;
+    }
+    if (!chosen)
+    {
+        return std::unexpected(
+            std::format("no grasp of {} reaches it and its start ({})", stage.part, why));
+    }
+    AllowedContacts allowed(*this);
+    // Until it is off its mate the part touches what the stage let it touch, and the fingers round
+    // it may touch the same (a nut's fingertips on its base). Only the part's own contacts: a pair
+    // of two robot links would be forbidden when the stage ends, against the SRDF.
+    Pairs held_on = stage.contacts;
+    for (const auto & link : settings_.touch_links)
+    {
+        held_on.emplace_back(link, stage.part);
+        for (const auto & other : partContacts(stage))
+        {
+            held_on.emplace_back(link, other);
+        }
+    }
+    phase("grasping");
+    const auto grasp =
+        allowed.add(held_on)
+            .and_then([&] {
+                return motion
+                    .gripper(fingerJoint(settings_.gripper, stage.opening_m), settings_.effort)
+                    .transform([](double) {});
+            })
+            .and_then([&] { return motion.toJoints(chosen->pregrasp); })
+            .and_then([&] { return stopIf(cancelled); })
+            .and_then([&] {
+                return motion.linear(part * chosen->in_part, settings_.insert_velocity_scale);
+            })
+            .and_then([&] { return close(motion, stage); })
+            .and_then([&] { return attach(stage.part, true); })
+            .and_then([&] { return inHand(motion, stage, *chosen); });
+    if (!grasp)
+    {
+        return std::unexpected(grasp.error());
+    }
+    // The stage's motion backwards: a screw or a twist turned off, then back along the approach.
+    phase("removing");
+    Eigen::Isometry3d held = grasp->in_part;
+    if (stage.motion != StageMotion::kInsert)
+    {
+        auto turned = turnOff(motion, stage, poses->at(stage.mate), held, cancelled);
+        if (!turned)
+        {
+            return std::unexpected(std::format("turning {} off: {}", stage.part, turned.error()));
+        }
+        held = *turned;
+    }
+    const Eigen::Isometry3d off = motion.tcpPose() * held.inverse();
+    Pairs resting;
+    if (!stage.support.empty())
+    {
+        resting.emplace_back(stage.part, stage.support);
+        for (const auto & link : settings_.touch_links)
+        {
+            resting.emplace_back(link, stage.support);
+        }
+    }
+    const auto placed =
+        stopIf(cancelled)
+            .and_then([&] {
+                return motion.linear(
+                    backedOff(stage, off, stage.approach_m) * held,
+                    settings_.insert_velocity_scale);
+            })
+            .and_then([&] {
+                phase("lifting");
+                Eigen::Isometry3d lifted = motion.tcpPose();
+                lifted.translation().z() += settings_.lift_m;
+                return motion.linear(lifted);
+            })
+            .and_then([&]() -> Status {
+                // Come off with the fingers, the part is seen where they hold it; held fast on its
+                // mate, it stays behind and the fingers slide off it.
+                const auto now = inHand(motion, stage, Grasp{.in_part = held});
+                if (!now)
+                {
+                    return std::unexpected(now.error());
+                }
+                const double moved_m = (now->in_part.translation() - held.translation()).norm();
+                if (moved_m > kStayedM)
+                {
+                    return std::unexpected(
+                        std::format(
+                            "{} stayed on its mate: the fingers came off {:.0f} mm without it",
+                            stage.part,
+                            1000.0 * moved_m));
+                }
+                held = now->in_part;
+                return {};
+            })
+            .and_then([&] { return allowed.remove(held_on); })
+            .and_then([&] { return stopIf(cancelled); })
+            .and_then([&]() -> Status {
+                phase("carrying");
+                const auto over = motion.ik(above(laid * held));
+                if (!over)
+                {
+                    return std::unexpected(
+                        std::format("above {}'s start: {}", stage.part, over.error()));
+                }
+                return motion.toJoints(*over);
+            })
+            .and_then([&] { return allowed.add(resting); })
+            .and_then([&] {
+                phase("placing");
+                return motion.linear(laid * held, settings_.insert_velocity_scale);
+            })
+            .and_then([&] {
+                phase("releasing");
+                return motion
+                    .gripper(fingerJoint(settings_.gripper, stage.opening_m), settings_.effort)
+                    .transform([](double) {});
+            })
+            .and_then([&] { return attach(stage.part, false); })
+            .and_then([&] {
+                phase("retreating");
+                return motion.linear(above(motion.tcpPose()));
+            });
+    if (!placed)
+    {
+        return std::unexpected(placed.error());
+    }
+    phase("checking");
+    sleepFor(clock_, rclcpp::Duration(settings_.settle));
+    const auto ended = scene_->objectPoses(names);
+    if (!ended)
+    {
+        return std::unexpected(ended.error());
+    }
+    if (!ended->contains(stage.part))
+    {
+        return std::unexpected(std::format("MoveIt's scene has no {} in the world", stage.part));
+    }
+    const Eigen::Isometry3d start =
+        (stage.support.empty() || !ended->contains(stage.support) ? support
+                                                                  : ended->at(stage.support))
+        * *stage.start;
+    const Eigen::Isometry3d & now = ended->at(stage.part);
+    const double error_m = (now.translation() - start.translation()).norm();
+    const double tilt_rad =
+        std::acos(std::clamp(start.linear().col(2).dot(now.linear().col(2)), -1.0, 1.0));
+    if (error_m > settings_.start_tolerance_m || tilt_rad > settings_.goal_tolerance_rad)
+    {
+        return std::unexpected(
+            std::format(
+                "{} ended {:.1f} mm and tilted {:.0f} degrees from its start",
+                stage.part,
+                1000.0 * error_m,
+                tilt_rad * 180.0 / std::numbers::pi));
+    }
+    RCLCPP_INFO(
+        logger_,
+        "Stage %s taken apart: %s %.1f mm from its start",
+        stage.name.c_str(),
+        stage.part.c_str(),
+        1000.0 * error_m);
+    return error_m;
+}
+
+std::expected<Eigen::Isometry3d, std::string> StageRunner::turnOff(
+    ArmMotion & motion,
+    const Stage & stage,
+    const Eigen::Isometry3d & mate,
+    const Eigen::Isometry3d & in_part,
+    const Cancelled & cancelled) const
+{
+    const Eigen::Isometry3d entry = partOnMate(stage, 1.0);
+    const bool screw = stage.motion == StageMotion::kScrew;
+    // Off is against the stage's turn.
+    const double way = stageTurn(stage) < 0.0 ? 1.0 : -1.0;
+    const int most =
+        static_cast<int>(std::ceil(std::abs(stageTurn(stage)) / settings_.max_turn_step_rad))
+        + kTurnOffRetries;
+    Eigen::Isometry3d held = in_part;
+    for (int move = 0;; ++move)
+    {
+        // Where the part is and how the fingers hold it, measured: they may slip on it. It moves
+        // held, in the fingers' frame.
+        const auto now = inHand(motion, stage, Grasp{.in_part = held});
+        if (!now)
+        {
+            return std::unexpected(now.error());
+        }
+        held = now->in_part;
+        const Eigen::Isometry3d in_mate = mate.inverse() * motion.tcpPose() * held.inverse();
+        // The turn still to go off, radians: a screw's from its height below where its thread
+        // starts, a twist's from its turn about the entry's axis (up to the part's symmetry).
+        double left_rad = 0.0;
+        bool off = false;
+        if (screw)
+        {
+            const double below_m = entry.translation().z() - in_mate.translation().z();
+            left_rad = 2.0 * std::numbers::pi * below_m / stage.pitch_m;
+            off = below_m <= kUnscrewedM;
+        }
+        else
+        {
+            const Eigen::Vector3d x = entry.linear().transpose() * in_mate.linear().col(0);
+            left_rad =
+                -way
+                * std::remainder(std::atan2(x.y(), x.x()), 2.0 * std::numbers::pi / stage.symmetry);
+            off = std::abs(left_rad) <= kTurnedOffRad;
+        }
+        if (off)
+        {
+            break;
+        }
+        if (move == most)
+        {
+            return std::unexpected(
+                std::format(
+                    "{:.0f} degrees short of its entry after {} moves",
+                    left_rad * 180.0 / std::numbers::pi,
+                    move));
+        }
+        const double step_rad =
+            std::clamp(left_rad, -settings_.max_turn_step_rad, settings_.max_turn_step_rad);
+        if (!screw && motion.hasGuardedController())
+        {
+            // Pressed lightly onto its seat and free across its axis, as it was twisted on: a stiff
+            // turn about an axis off by more than the lugs' play binds the part on them.
+            const Eigen::Isometry3d part = mate * in_mate;
+            const auto twisted = stopIf(cancelled).and_then([&] {
+                return motion.screw(
+                    -(part.linear() * stage.approach_axis),
+                    part.translation(),
+                    0.0,
+                    std::abs(step_rad) / (2.0 * std::numbers::pi),
+                    way * step_rad < 0.0);
+            });
+            if (!twisted)
+            {
+                return std::unexpected(twisted.error());
+            }
+            continue;
+        }
+        // From where it is seen, turned the rest of the way or a step, and up its thread.
+        Eigen::Isometry3d next = in_mate;
+        if (screw)
+        {
+            next.pretranslate(
+                Eigen::Vector3d(0.0, 0.0, stage.pitch_m * step_rad / (2.0 * std::numbers::pi)));
+        }
+        next.rotate(Eigen::AngleAxisd(way * step_rad, Eigen::Vector3d::UnitZ()));
+        if (auto moved = stopIf(cancelled).and_then(
+                [&] { return motion.linear(mate * next * held, settings_.turn_velocity_scale); });
+            !moved)
+        {
+            return std::unexpected(moved.error());
+        }
+    }
+    return held;
 }
 
 std::expected<StageRunner::Grasp, std::string> StageRunner::pick(

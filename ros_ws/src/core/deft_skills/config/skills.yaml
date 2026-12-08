@@ -152,6 +152,10 @@
       settle_s: 1.0
       goal_tolerance_m: 0.003
       goal_tolerance_deg: 20.0
+      # A stage taken apart lets its part go this far above where it lay before the stage, metres,
+      # so it settles into its pocket, and the part may end this far from there, metres.
+      drop_m: 0.002
+      start_tolerance_m: 0.005
       # The stages a trained policy inserts instead of the scripted moves, comma separated (empty:
       # all scripted): deft_lerobot's run_policy.py serves them at policy_endpoint; an insertion
       # may take policy_timeout_s, seconds of the robot's clock (the simulator's under

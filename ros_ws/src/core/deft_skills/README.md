@@ -34,7 +34,7 @@ touch. A clock that stands still for 10 s of wall time (a stopped simulator) end
 | `pick_object` | `deft_msgs/action/PickObject` | Finds the best match of a prompt, asks GraspGenX for grasps, ranks and tries them |
 | `place_object` | `deft_msgs/action/PlaceObject` | Puts the held object on a free spot: in a region (`free`), at `relative` (-1 to 1) or `metric` coordinates, or next to an `anchor` object |
 | `place_target` | `deft_msgs/srv/PlaceTarget` | Where a place goal's target lies, and whether the arm reaches above it |
-| `run_stage` | `deft_msgs/action/RunStage` | Runs one stage of a contact task (`task.file`): grasps its part, puts it on its mate, screws or twists it home (below) |
+| `run_stage` | `deft_msgs/action/RunStage` | Runs one stage of a contact task (`task.file`): grasps its part, puts it on its mate, screws or twists it home, or with `take_apart` takes it back off (below) |
 
 One skill runs at a time: a goal sent while one runs is rejected. A cancel stops the arm's move
 and ends the skill between its steps. Picks and places report their phase (`finding`,
@@ -129,6 +129,21 @@ with the fingertips on it, a nut run down to its base. The fingers may touch the
 stage's contacts are allowed, only while the stage runs. The part's goal and the path to it come
 from the task, its pose and its mate's from the scene: ground truth in the simulator.
 
+With `take_apart: true` the stage runs backwards, and a task's stages taken apart in reverse order
+undo it (`deft_bt`'s `DisassembleStages`): the fingers take the part where it sits, with a grasp
+the arm reaches there and above where the part lay before the stage (`scene.start`). A screw is
+then turned up its thread and a twist back to its entry (on a robot with guarded moves, through
+the guarded motion controller, pressed lightly on and free across its axis, as it went on), in
+moves of at most `task.max_turn_step_deg`, each from where the part is measured, so a turn the
+fingers slip on is made up, until the part is where its motion started. The part backs off along its approach and
+rises by `pick.lift_m`; one that stayed on its mate fails the stage. It is carried above its
+start, lowered to `task.drop_m` above it and let go, and must end within `task.start_tolerance_m`
+of its start.
+
+```bash
+ros2 action send_goal --feedback /run_stage deft_msgs/action/RunStage "{stage: cap, take_apart: true}"
+```
+
 ## How a pick works
 
 1. Look at the table from the first view that shows the prompt; turn each mask into the object's
@@ -176,9 +191,9 @@ The ones to know:
   arm to it for a guarded move and back before the next MoveIt move.
 - `task.*`: the contact task (`task.file`), the speeds of its insertions and turns, the force that
   stops a guarded insert, the wrist's margin before a screw regrasps, and how far a stage's part
-  may end from its goal. A task's `opening_m` and `task.held_min_m`, `task.squeeze_m` are each
-  finger's opening from closed, in metres; the profile's opening table turns them into the
-  gripper joint.
+  may end from its goal (taken apart: from its start, let go `task.drop_m` above it). A task's
+  `opening_m` and `task.held_min_m`, `task.squeeze_m` are each finger's opening from closed, in
+  metres; the profile's opening table turns them into the gripper joint.
 
 ## Tests
 

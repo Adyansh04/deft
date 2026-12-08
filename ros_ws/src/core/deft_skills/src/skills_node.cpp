@@ -404,6 +404,8 @@ private:
         t.settle = msOf(param<double>("task.settle_s"));
         t.goal_tolerance_m = param<double>("task.goal_tolerance_m");
         t.goal_tolerance_rad = degToRad(param<double>("task.goal_tolerance_deg"));
+        t.drop_m = param<double>("task.drop_m");
+        t.start_tolerance_m = param<double>("task.start_tolerance_m");
         t.service_timeout = motion_settings_.service_wait;
         for (const auto name : std::views::split(param<std::string>("task.policy_stages"), ','))
         {
@@ -1575,8 +1577,13 @@ private:
             feedback->phase = name;
             goal->publish_feedback(feedback);
         };
-        const auto ended = stage_runner_->run(
-            *motion_, goal->get_goal()->stage, phase, [this] { return cancel_.load(); });
+        const auto & request = *goal->get_goal();
+        const auto cancelled = [this] {
+            return cancel_.load();
+        };
+        const auto ended = request.take_apart
+                               ? stage_runner_->takeApart(*motion_, request.stage, phase, cancelled)
+                               : stage_runner_->run(*motion_, request.stage, phase, cancelled);
         if (!ended)
         {
             return std::unexpected(ended.error());

@@ -114,6 +114,13 @@ struct StageSettings
     double goal_tolerance_rad{0.35};
 
     /**
+     * @brief Taking a stage apart: how far above its start a part is let go, and how far from its
+     * start it may end, metres.
+     */
+    double drop_m{0.002};
+    double start_tolerance_m{0.005};
+
+    /**
      * @brief The longest wait for task_scene's services.
      */
     std::chrono::milliseconds service_timeout{3000};
@@ -200,6 +207,30 @@ public:
         const Phase & phase,
         const Cancelled & cancelled);
 
+    /**
+     * @brief Takes one stage apart: its part off its mate and back where it lay before the stage.
+     * @details The fingers take the part where it sits with a grasp of the stage's that the arm
+     * reaches there and above the part's start. A screw is turned up its thread and a twist back to
+     * its entry (through the guarded motion controller where the robot has one, pressed lightly on
+     * and free across its axis), each move of at most `max_turn_step_rad` from where the part is
+     * measured, so a turn the fingers slip on is made up, until it is where its motion started. The part then
+     * backs off along its approach and is lifted, and fails the stage if it stayed on its mate. The
+     * arm carries it above its start, lowers it to `drop_m` above, lets go and rises. A task takes its stages apart in
+     * reverse order: each part comes off the way it went on, which nothing put on later blocks.
+     *
+     * @param[in] motion The arm and the gripper.
+     * @param[in] name The stage's name.
+     * @param[in] phase Told each phase the stage enters.
+     * @param[in] cancelled Asked between moves whether to stop.
+     *
+     * @return How far the part ended from its start, metres, or why it failed.
+     */
+    [[nodiscard]] std::expected<double, std::string> takeApart(
+        ArmMotion & motion,
+        const std::string & name,
+        const Phase & phase,
+        const Cancelled & cancelled);
+
 private:
     using Pairs = std::vector<std::pair<std::string, std::string>>;
     using Status = std::expected<void, std::string>;
@@ -237,6 +268,15 @@ private:
         const Eigen::Isometry3d & part,
         const Eigen::Isometry3d & mate,
         const Phase & phase,
+        const Cancelled & cancelled) const;
+    // Turns a screw's or a twist's part, held by the TCP's pose `in_part` on it, off its seat back
+    // to where its motion starts, each move from where the part is measured and how the fingers
+    // then hold it, so a turn they slip on is made up; returns the TCP's pose on the part at the end.
+    [[nodiscard]] std::expected<Eigen::Isometry3d, std::string> turnOff(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & mate,
+        const Eigen::Isometry3d & in_part,
         const Cancelled & cancelled) const;
     // The grasp as the part now sits in the fingers, measured in the scene.
     [[nodiscard]] std::expected<Grasp, std::string> inHand(
