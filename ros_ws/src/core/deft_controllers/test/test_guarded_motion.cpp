@@ -573,6 +573,18 @@ TEST(GuardedMotion, FollowsAContinuousJointReadWithinOneTurn)
     EXPECT_NEAR(rig.q[5], 3.2, 0.01);
 }
 
+TEST(GuardedMotion, HoldsAContinuousJointOnItsReadingsTurn)
+{
+    GuardedMotion motion(arm(false, 3.0, true), "base", "tool", limits());
+    std::vector<double> commanded = kStart6;
+    commanded[5] = 1.5 - 2.0 * std::numbers::pi;  // the last controller's command, a turn down
+    std::vector<double> read = kStart6;
+    read[5] = 1.5;
+    motion.hold(commanded, read);
+    const auto command = motion.step(read, std::vector<double>(6, 0.0));
+    EXPECT_NEAR(command[5], 1.5, 1e-9);
+}
+
 TEST(GuardedMotion, FaultsBeforeAJointLeavesItsLimits)
 {
     // The base joint may turn 0.15 rad from 0.1: a sideways move needs more.

@@ -276,13 +276,19 @@ controller_interface::CallbackReturn GuardedMotionController::on_configure(
 controller_interface::CallbackReturn GuardedMotionController::on_activate(
     const rclcpp_lifecycle::State & /*previous_state*/)
 {
-    // Hold where the controller before this one commanded, or where the joints are.
+    // Hold where the controller before this one commanded, or where the joints are; a joint
+    // without stops on its reading's turn.
     const std::size_t n = joints_.size();
     std::vector<double> hold(n);
+    std::vector<double> reading(n, kNoReading);
     for (std::size_t i = 0; i < n; ++i)
     {
         const auto commanded = command_interfaces_[i].get_optional();
         const auto measured = state_interfaces_[i].get_optional();
+        if (measured)
+        {
+            reading[i] = *measured;
+        }
         if (commanded && std::isfinite(*commanded))
         {
             hold[i] = *commanded;
@@ -297,7 +303,7 @@ controller_interface::CallbackReturn GuardedMotionController::on_activate(
             return controller_interface::CallbackReturn::ERROR;
         }
     }
-    motion_->hold(hold);
+    motion_->hold(hold, reading);
     running_.reset();
     started_ = nullptr;
     running_screw_.reset();

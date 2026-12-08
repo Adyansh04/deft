@@ -240,8 +240,11 @@ public:
     /**
      * @brief Holds the arm at joint positions, ending any move without a result.
      * @param[in] positions_rad One position per joint, rad.
+     * @param[in] measured_rad The joints' readings, rad, or none: a joint without stops is held on
+     * its reading's turn, where ros2_control's command limits take its command from.
      */
-    void hold(std::span<const double> positions_rad) noexcept;
+    void hold(
+        std::span<const double> positions_rad, std::span<const double> measured_rad = {}) noexcept;
 
     /**
      * @brief Starts a move from where the arm is held.

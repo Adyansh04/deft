@@ -194,11 +194,20 @@ std::size_t GuardedMotion::joints() const noexcept
     return command_rad_.size();
 }
 
-void GuardedMotion::hold(std::span<const double> positions_rad) noexcept
+void GuardedMotion::hold(
+    std::span<const double> positions_rad, std::span<const double> measured_rad) noexcept
 {
     for (std::size_t i = 0; i < joints() && i < positions_rad.size(); ++i)
     {
         command_rad_[i] = positions_rad[i];
+        // ros2_control limits each command against the last, from where the joint read as its
+        // controller started: a hold whole turns away spins the joint at its velocity limit.
+        if (i < measured_rad.size() && std::isfinite(measured_rad[i]) && std::isinf(lower_rad_[i]))
+        {
+            command_rad_[i] =
+                measured_rad[i]
+                + std::remainder(positions_rad[i] - measured_rad[i], 2.0 * std::numbers::pi);
+        }
     }
     phase_ = Phase::kHolding;
     screwing_ = false;
