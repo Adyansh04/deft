@@ -172,7 +172,11 @@ stages:
     guide:
       {from_m: 0.003, step_m: 0.002, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
        spiral_m: 0.0002, tries: 1}
-    contacts: [[nut, base], [nut, gear_b], [nut, tray]]
+    # MoveIt's fingertip meshes reach below the real pads: opened round the seated nut they touch
+    # gear A's hub, which the real fingertips clear, and the arm must rise from there.
+    contacts:
+      [[nut, base], [nut, gear_b], [nut, tray], [robotiq_85_left_finger_tip_link, gear_a],
+       [robotiq_85_right_finger_tip_link, gear_a]]
   # Across its round sides (fingers along the part's y), which keeps the fingers off the nut while
   # it turns, high enough that the fingertips stay 5 mm above gear A; pushed down with its slots on
   # the lugs, then turned 45 degrees clockwise pressed onto gear A (the lugs have 0.3 mm of play in
