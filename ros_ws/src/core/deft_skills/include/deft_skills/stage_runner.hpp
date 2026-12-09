@@ -127,6 +127,13 @@ struct StageSettings
     double pull_force_n{30.0};
 
     /**
+     * @brief Taking a screw or a twist apart with guarded moves: the torque about its axis a turn
+     * may reach before it counts as held back, N m. A part turned home takes more to start than
+     * to run on.
+     */
+    double breakaway_torque_nm{1.0};
+
+    /**
      * @brief The longest wait for task_scene's services.
      */
     std::chrono::milliseconds service_timeout{3000};
@@ -218,16 +225,16 @@ public:
      * @details The fingers take the part where it sits with a grasp of the stage's that the arm
      * reaches there and above the part's start; with a guarded motion controller the arm then gives
      * way across the part's axis to centre over it. A screw is turned up its thread and a twist
-     * back to its entry about its mate's axis, in moves of at most `max_turn_step_rad`, each from
-     * where the part is measured with the arm at rest, so a turn the fingers slip on is made up,
-     * until it is where its motion started or its moves stop gaining on it: with a guarded motion
-     * controller compliant across the axis (a twist pressed lightly onto its seat, a screw drawn
-     * lightly out), else stiff. The part then backs off along the axis its goal gives it on its
-     * mate (with a guarded motion controller, a guarded pull that a force past `pull_force_n`
-     * stops, compliant across that axis for a part that turned on) and is lifted, and fails the
-     * stage if it left the fingers. The arm carries it above its start, lowers it to `drop_m`
-     * above, lets go and rises. A task takes its stages apart in reverse order: each part comes off
-     * the way it went on, which nothing put on later blocks.
+     * back to its entry, in moves of at most `max_turn_step_rad`, each from where the part is
+     * measured with the arm at rest, so a turn the fingers slip on is made up, until it is where
+     * its motion started or its moves stop gaining on it: with a guarded motion controller about
+     * the part's own axis and compliant across it (a twist pressed lightly onto its seat, a screw
+     * drawn lightly out), else stiff about its mate's axis. The part then backs off along the axis
+     * its goal gives it on its mate (with a guarded motion controller, a guarded pull that a force
+     * past `pull_force_n` stops, compliant across that axis for a part that turned on) and is
+     * lifted, and fails the stage if it left the fingers. The arm carries it above its start,
+     * lowers it to `drop_m` above, lets go and rises. A task takes its stages apart in reverse
+     * order: each part comes off the way it went on, which nothing put on later blocks.
      *
      * @param[in] motion The arm and the gripper.
      * @param[in] name The stage's name.

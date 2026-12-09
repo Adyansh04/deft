@@ -603,19 +603,21 @@ std::expected<Eigen::Isometry3d, std::string> StageRunner::turnOff(
         last_step_rad = step_rad;
         if (motion.hasGuardedController())
         {
-            // About its mate's axis and free across it: a stiff turn tilts a part in its mate's
-            // play until it binds, and the part's own axis tilts with it. A twist is pressed lightly
-            // onto its seat, as it went on; a screw is drawn lightly out, so its thread lifts it.
-            // The controller turns by the right-hand rule about the axis it is given.
-            const Eigen::Vector3d axis = mate.linear() * entry.linear() * stage.approach_axis;
+            // About its own axis as measured, which it sits on, and free across it: a stiff turn
+            // tilts a part in its mate's play until it binds, and a turn about its mate's axis
+            // levers a part that sits off it. A twist is pressed lightly onto its seat, as it went
+            // on; a screw is drawn lightly out, so its thread lifts it. The controller turns by
+            // the right-hand rule about the axis it is given.
+            const Eigen::Isometry3d part = mate * in_mate;
             const double out = screw ? 1.0 : -1.0;
             const auto turned = stopIf(cancelled).and_then([&] {
                 return motion.screw(
-                    out * axis,
-                    mate * entry.translation(),
+                    out * (part.linear() * stage.approach_axis),
+                    part.translation(),
                     0.0,
                     std::abs(step_rad) / (2.0 * std::numbers::pi),
-                    out * way * step_rad > 0.0);
+                    out * way * step_rad > 0.0,
+                    settings_.breakaway_torque_nm);
             });
             if (!turned)
             {

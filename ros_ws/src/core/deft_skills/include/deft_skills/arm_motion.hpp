@@ -190,6 +190,8 @@ public:
      * @param[in] max_turns The most turns of a run-down; a twist's turn.
      * @param[in] right_handed Whether the part turns about the axis by the right-hand rule
      * (clockwise seen against the axis' direction).
+     * @param[in] torque_nm The torque about the axis that ends a run-down, and a twist short of
+     * its turn, N m; 0 or less for the controller's.
      *
      * @return Whether it seated and how far it got, or why it failed (no guarded controller, a
      * refused switch or goal, a fault, a stop).
@@ -199,7 +201,8 @@ public:
         const Eigen::Vector3d & point,
         double pitch_m,
         double max_turns,
-        bool right_handed = true);
+        bool right_handed = true,
+        double torque_nm = 0.0);
 
     /// @brief Whether the robot has a guarded motion controller, for guarded() and screw().
     [[nodiscard]] bool hasGuardedController() const noexcept
