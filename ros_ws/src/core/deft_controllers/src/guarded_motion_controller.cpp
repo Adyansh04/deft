@@ -489,7 +489,8 @@ void GuardedMotionController::startGoal(const RealtimeGoalHandlePtr & goal) noex
             request.distance_m,
             request.speed_m_s,
             std::span<const GuardCondition>(conditions_.data(), count),
-            request.keep_tare))
+            request.keep_tare,
+            request.compliant))
     {
         GuardedResult result;
         result.outcome = GuardedOutcome::kFaulted;
