@@ -44,11 +44,13 @@ gripper_controller:
     # How close to the target counts as reached, in rad of the knuckle (about 1 mm of opening).
     goal_tolerance: 0.01
     # Fingers stopped on an object are a grasp, not a failure: slower than the threshold (rad/s)
-    # for stall_timeout (s) ends the goal. Pads held on a part still jitter some 0.02 rad/s in
-    # Isaac Sim; free, the knuckle closes at about 0.5 rad/s.
+    # for stall_timeout (s) ends the goal. Free, the knuckle closes at about 0.5 rad/s; a part
+    # settling between the pads lets it creep at 0.13 to 0.18 rad/s, and the arm must not move
+    # before that ends; pads still on a part read 0.06 to 0.09 rad/s in Isaac Sim, the parts' fine
+    # collision fields making their contacts jitter.
     allow_stalling: true
     stall_timeout: 1.0
-    stall_velocity_threshold: 0.05
+    stall_velocity_threshold: 0.1
 
 # A learned insertion's joint positions, streamed by deft_lerobot's bridge (command_path position).
 # Loaded inactive; the bridge switches it in for a policy's control and arm_controller back after.
@@ -102,10 +104,11 @@ guarded_motion_controller:
     screw_lateral_stiffness_n_m: 100.0
     screw_torque_nm: 0.3
     # How fast the tool gives way to a force ((m/s)/N) and at most (m/s), how far it lets the part
-    # off the axis (m: the fingers' offset and more), how far it looks for the thread (m), and its
-    # tries after a jam.
+    # off the axis (m: the fingers' offset and the part's play; on the soft spring a wrench bias of
+    # half a newton would carry the tool further, dragging the part), how far it looks for the
+    # thread (m), and its tries after a jam.
     screw_admittance_m_s_per_n: 0.001
     screw_max_speed_m_s: 0.005
-    screw_max_offset_m: 0.004
+    screw_max_offset_m: 0.0015
     screw_approach_m: 0.01
     screw_tries: 3
