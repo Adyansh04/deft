@@ -49,21 +49,24 @@ parts:
     material: pla
     shapes:
       - {mesh: cad/tray.stl, collision: sdf, sdf_resolution: 512, colour: [0.2, 0.22, 0.25]}
+  # The parts that fit on others have fields as fine as the base's (0.06 to 0.1 mm cells): their
+  # fits leave 0.1 to 0.3 mm, gear A's bore on the shaft and the cap under its lugs, and at
+  # 256 cells gear A's bore grips the shaft and lifts it from its socket.
   shaft:
     body: dynamic
     material: pla
     shapes:
-      - {mesh: cad/shaft.stl, collision: sdf, sdf_resolution: 256, colour: [0.85, 0.15, 0.15]}
+      - {mesh: cad/shaft.stl, collision: sdf, sdf_resolution: 512, colour: [0.85, 0.15, 0.15]}
   gear_a:
     body: dynamic
     material: pla
     shapes:
-      - {mesh: cad/gear_a.stl, collision: sdf, sdf_resolution: 256, colour: [0.95, 0.55, 0.1]}
+      - {mesh: cad/gear_a.stl, collision: sdf, sdf_resolution: 512, colour: [0.95, 0.55, 0.1]}
   gear_b:
     body: dynamic
     material: pla
     shapes:
-      - {mesh: cad/gear_b.stl, collision: sdf, sdf_resolution: 256, colour: [0.15, 0.4, 0.85]}
+      - {mesh: cad/gear_b.stl, collision: sdf, sdf_resolution: 512, colour: [0.15, 0.4, 0.85]}
   nut:
     body: dynamic
     material: pla
@@ -73,7 +76,7 @@ parts:
     body: dynamic
     material: pla
     shapes:
-      - {mesh: cad/cap.stl, collision: sdf, sdf_resolution: 256, colour: [0.2, 0.7, 0.3]}
+      - {mesh: cad/cap.stl, collision: sdf, sdf_resolution: 512, colour: [0.2, 0.7, 0.3]}
   slider:
     body: dynamic
     material: pla
