@@ -191,7 +191,11 @@ stages:
     release_m: 0.0
     motion: twist
     twist_deg: -45
-    contacts: [[cap, shaft], [cap, gear_a], [cap, tray]]
+    # Turned back to its entry, the cap leaves MoveIt's fingertip meshes, which reach beyond the
+    # real pads, touching the nut: the arm must lift the cap from there.
+    contacts:
+      [[cap, shaft], [cap, gear_a], [cap, tray], [robotiq_85_left_finger_tip_link, nut],
+       [robotiq_85_right_finger_tip_link, nut]]
   # By the ends of the handle, so the rear finger pushes it along the rail (pads pushing along their
   # faces slip once the dovetail resists), the fingertips 4 mm above the base's top; brought to
   # 90 mm beyond its stop along the base's +x, past the rail's open end, and pushed to the stop.

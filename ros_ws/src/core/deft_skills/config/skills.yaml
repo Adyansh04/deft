@@ -156,6 +156,10 @@
       # so it settles into its pocket, and the part may end this far from there, metres.
       drop_m: 0.002
       start_tolerance_m: 0.005
+      # Pulled off its mate by a guarded move, a part that resists past this force is held on, N:
+      # above the gearbox's fits' friction (gear B on its post takes about 11 N), below the force
+      # the fingers slip at.
+      pull_force_n: 30.0
       # The stages a trained policy inserts instead of the scripted moves, comma separated (empty:
       # all scripted): deft_lerobot's run_policy.py serves them at policy_endpoint; an insertion
       # may take policy_timeout_s, seconds of the robot's clock (the simulator's under

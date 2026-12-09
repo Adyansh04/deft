@@ -121,6 +121,12 @@ struct StageSettings
     double start_tolerance_m{0.005};
 
     /**
+     * @brief Taking a stage apart with guarded moves: the force against pulling the part off its
+     * mate past which it is held on, N.
+     */
+    double pull_force_n{30.0};
+
+    /**
      * @brief The longest wait for task_scene's services.
      */
     std::chrono::milliseconds service_timeout{3000};
@@ -210,13 +216,18 @@ public:
     /**
      * @brief Takes one stage apart: its part off its mate and back where it lay before the stage.
      * @details The fingers take the part where it sits with a grasp of the stage's that the arm
-     * reaches there and above the part's start. A screw is turned up its thread and a twist back to
-     * its entry (through the guarded motion controller where the robot has one, pressed lightly on
-     * and free across its axis), each move of at most `max_turn_step_rad` from where the part is
-     * measured, so a turn the fingers slip on is made up, until it is where its motion started. The part then
-     * backs off along its approach and is lifted, and fails the stage if it stayed on its mate. The
-     * arm carries it above its start, lowers it to `drop_m` above, lets go and rises. A task takes its stages apart in
-     * reverse order: each part comes off the way it went on, which nothing put on later blocks.
+     * reaches there and above the part's start; with a guarded motion controller the arm then gives
+     * way across the part's axis to centre over it. A screw is turned up its thread and a twist
+     * back to its entry about its mate's axis, in moves of at most `max_turn_step_rad`, each from
+     * where the part is measured with the arm at rest, so a turn the fingers slip on is made up,
+     * until it is where its motion started or its moves stop gaining on it: with a guarded motion
+     * controller compliant across the axis (a twist pressed lightly onto its seat, a screw drawn
+     * lightly out), else stiff. The part then backs off along the axis its goal gives it on its
+     * mate (with a guarded motion controller, a guarded pull that a force past `pull_force_n`
+     * stops, compliant across that axis for a part that turned on) and is lifted, and fails the
+     * stage if it left the fingers. The arm carries it above its start, lowers it to `drop_m`
+     * above, lets go and rises. A task takes its stages apart in reverse order: each part comes off
+     * the way it went on, which nothing put on later blocks.
      *
      * @param[in] motion The arm and the gripper.
      * @param[in] name The stage's name.
@@ -271,13 +282,21 @@ private:
         const Cancelled & cancelled) const;
     // Turns a screw's or a twist's part, held by the TCP's pose `in_part` on it, off its seat back
     // to where its motion starts, each move from where the part is measured and how the fingers
-    // then hold it, so a turn they slip on is made up; returns the TCP's pose on the part at the end.
+    // then hold it, so a turn they slip on is made up; returns the TCP's pose on the part at the
+    // end.
     [[nodiscard]] std::expected<Eigen::Isometry3d, std::string> turnOff(
         ArmMotion & motion,
         const Stage & stage,
         const Eigen::Isometry3d & mate,
         const Eigen::Isometry3d & in_part,
         const Cancelled & cancelled) const;
+    // Waits until the TCP stops moving, for at most a few seconds on the robot's clock.
+    void untilStill(ArmMotion & motion) const;
+    // With a guarded motion controller, a slow guarded move of the TCP towards the part's seat
+    // (against `off`): with the fingers open it takes the tare; closed on the part, it keeps that
+    // tare and gives way across `off`, so the arm centres over the part. Nothing without one.
+    [[nodiscard]] Status tareOpen(ArmMotion & motion, const Eigen::Vector3d & off) const;
+    [[nodiscard]] Status centreOn(ArmMotion & motion, const Eigen::Vector3d & off) const;
     // The grasp as the part now sits in the fingers, measured in the scene.
     [[nodiscard]] std::expected<Grasp, std::string> inHand(
         ArmMotion & motion, const Stage & stage, Grasp grasp) const;

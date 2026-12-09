@@ -406,6 +406,7 @@ private:
         t.goal_tolerance_rad = degToRad(param<double>("task.goal_tolerance_deg"));
         t.drop_m = param<double>("task.drop_m");
         t.start_tolerance_m = param<double>("task.start_tolerance_m");
+        t.pull_force_n = param<double>("task.pull_force_n");
         t.service_timeout = motion_settings_.service_wait;
         for (const auto name : std::views::split(param<std::string>("task.policy_stages"), ','))
         {

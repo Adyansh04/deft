@@ -130,15 +130,20 @@ stage's contacts are allowed, only while the stage runs. The part's goal and the
 from the task, its pose and its mate's from the scene: ground truth in the simulator.
 
 With `take_apart: true` the stage runs backwards, and a task's stages taken apart in reverse order
-undo it (`deft_bt`'s `DisassembleStages`): the fingers take the part where it sits, with a grasp
-the arm reaches there and above where the part lay before the stage (`scene.start`). A screw is
-then turned up its thread and a twist back to its entry (on a robot with guarded moves, through
-the guarded motion controller, pressed lightly on and free across its axis, as it went on), in
-moves of at most `task.max_turn_step_deg`, each from where the part is measured, so a turn the
-fingers slip on is made up, until the part is where its motion started. The part backs off along its approach and
-rises by `pick.lift_m`; one that stayed on its mate fails the stage. It is carried above its
-start, lowered to `task.drop_m` above it and let go, and must end within `task.start_tolerance_m`
-of its start.
+undo it (`deft_bt`'s `DisassembleStages`): the fingers take the part where it sits, with a grasp the
+arm reaches there and above where the part lay before the stage (`scene.start`). On a robot with
+guarded moves the arm then gives way across the part's axis so it centres over the part: closing on
+a part in a close fit, the fingers push it into the fit's wall. A screw is turned up its thread and
+a twist back to its entry, about the mate's axis, in moves of at most `task.max_turn_step_deg`, each
+from where the part is measured with the arm at rest, so a turn the fingers slip on is made up,
+until the part is where its motion started or its moves stop gaining on it. On a robot with guarded
+moves the turns go through the guarded motion controller, free across the axis (a twist pressed
+lightly onto its seat, a screw drawn lightly out), as a stiff turn tilts a part in its mate's play
+until it binds; elsewhere they are stiff. The part backs off along the axis its goal gives it on its
+mate (on a robot with guarded moves, a guarded pull that a force past `task.pull_force_n` stops,
+free across the axis for a part that turned on), rises by `pick.lift_m`, and fails the stage if it
+left the fingers. It is carried above its start, lowered to `task.drop_m` above it and let go, and
+must end within `task.start_tolerance_m` of its start.
 
 ```bash
 ros2 action send_goal --feedback /run_stage deft_msgs/action/RunStage "{stage: cap, take_apart: true}"

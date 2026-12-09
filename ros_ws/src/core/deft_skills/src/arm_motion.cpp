@@ -444,7 +444,8 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
     double distance_m,
     double speed_m_s,
     double force_n,
-    bool keep_tare)
+    bool keep_tare,
+    bool compliant)
 {
     using Action = deft_msgs::action::GuardedMove;
     using Condition = deft_msgs::msg::GuardCondition;
@@ -487,6 +488,7 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
     pressing.threshold = force_n;
     goal.stop_when = {pressing};
     goal.keep_tare = keep_tare;
+    goal.compliant = compliant;
     // At 5 mm/s, slower than any controller's default, a move covers its distance well inside
     // the wait; a jammed one is cancelled.
     const auto finished =

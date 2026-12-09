@@ -160,6 +160,8 @@ public:
      * @param[in] force_n The force along the motion that stops it, N.
      * @param[in] keep_tare Keep the previous guarded move's force bias instead of taking one at
      * rest first; refused unless the guarded controller ran that move and stayed in charge.
+     * @param[in] compliant Give way across the direction to forces that arise during the move, as
+     * the controller's screws do, instead of keeping to the line.
      *
      * @return How it ended, or why it failed (no guarded controller, a refused switch or goal, a
      * fault, a stop).
@@ -169,7 +171,8 @@ public:
         double distance_m,
         double speed_m_s,
         double force_n,
-        bool keep_tare = false);
+        bool keep_tare = false,
+        bool compliant = false);
 
     /**
      * @brief Screws the held part along a thread, or twists it home, with the arm compliant.
