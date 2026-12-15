@@ -9,7 +9,8 @@ Runs in LeRobot's environment beside deft_lerobot's bridge, from this directory:
 The marker (the bridge's ``episode_topic``, std_msgs/String) is ``record:<n>:<task>`` while
 episode n runs, then ``keep:<n>`` or ``discard:<n>``; ``end`` stops the recorder. A frame is the
 ``deft_ros`` robot's observation and the arm's commanded positions as the action, as
-lerobot-record takes them with a passive robot and the ``deft_stack`` teleoperator.
+lerobot-record takes them with a passive robot and the ``deft_stack`` teleoperator; a continuous
+joint counts its turns from the episode's first frame.
 
 Python because LeRobot is Python.
 """
@@ -60,15 +61,19 @@ def record(args: argparse.Namespace) -> int:
             kind, _, rest = state.episode.partition(':')
             if kind == 'record':
                 number, _, task = rest.partition(':')
-                if episode is not None and episode[0] != number:
-                    # The last episode's verdict never came: what it recorded is dropped.
-                    log.warning('Episode %s ended without keep or discard: dropped', episode[0])
-                    dataset.clear_episode_buffer()
+                if episode is None or episode[0] != number:
+                    if episode is not None:
+                        # The last episode's verdict never came: what it recorded is dropped.
+                        log.warning('Episode %s ended without keep or discard: dropped', episode[0])
+                        dataset.clear_episode_buffer()
+                    # Its continuous joints count their turns from its first frame.
+                    robot.start_episode()
+                    observation = robot.get_observation()
                 episode = (number, task)
                 action = dict(
                     zip(
                         (f'{joint}.pos' for joint in JOINTS),
-                        map(float, state.commanded),
+                        map(float, robot.commanded),
                         strict=True,
                     )
                 )
@@ -117,7 +122,9 @@ def main() -> None:
     )
     parser.add_argument('--effort', action='store_true', help="Record the joints' efforts too")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format='[record_episodes] %(message)s')
+    # A warning while LeRobot imports gives the root logger a default handler at WARNING: replace
+    # it, or the kept and discarded episodes never show.
+    logging.basicConfig(level=logging.INFO, format='[record_episodes] %(message)s', force=True)
     kept = record(args)
     log.info('Recorded %d episodes to %s', kept, args.root)
 
