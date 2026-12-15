@@ -114,7 +114,8 @@ private:
     int feedback_every_{10};
     int cycles_{0};
     // What the joints are commanded to and where they are, for a recorder of the commands.
-    std::unique_ptr<realtime_tools::RealtimePublisher<control_msgs::msg::JointTrajectoryControllerState>>
+    std::unique_ptr<
+        realtime_tools::RealtimePublisher<control_msgs::msg::JointTrajectoryControllerState>>
         state_publisher_;
     control_msgs::msg::JointTrajectoryControllerState state_;
 };
