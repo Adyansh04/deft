@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -52,7 +53,9 @@ std::string leafModelXml(const BT::BehaviorTreeFactory & factory)
 {
     // Groot2 knows the built-in nodes.
     std::istringstream model(BT::writeTreeNodesModelXML(factory, false));
-    // Each leaf's ports, one to a line, sorted: BehaviorTree.CPP's order changes with its version.
+    // BehaviorTree.CPP orders the ports and stamps the root by its version: each leaf's ports, one
+    // to a line, are sorted and the stamp dropped, so the palette changes only with the leaves.
+    constexpr std::string_view kStamp = " BTCPP_version=\"";
     std::string text;
     std::vector<std::string> ports;
     for (std::string line; std::getline(model, line);)
@@ -61,6 +64,10 @@ std::string leafModelXml(const BT::BehaviorTreeFactory & factory)
         {
             ports.push_back(std::move(line));
             continue;
+        }
+        if (const auto at = line.find(kStamp); at != std::string::npos)
+        {
+            line.erase(at, line.find('"', at + kStamp.size()) + 1 - at);
         }
         std::ranges::sort(ports);
         for (const auto & port : ports)
