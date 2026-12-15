@@ -11,6 +11,8 @@ controller_manager:
       type: parallel_gripper_action_controller/GripperActionController
     guarded_motion_controller:
       type: deft_controllers/GuardedMotionController
+    policy_position_controller:
+      type: forward_command_controller/ForwardCommandController
 
 joint_state_broadcaster:
   ros__parameters:
@@ -30,6 +32,10 @@ arm_controller:
       stopped_velocity_tolerance: 0.02
     # MoveIt Servo streams short trajectories that end moving; MoveIt's own end at rest.
     allow_nonzero_velocity_at_trajectory_end: true
+    # Taking the arm back from another controller (a guarded move or screw, a learned insertion),
+    # it holds where the joints are: their last command counts joint_7's turns, and from that it
+    # would turn the wrist back round by the turns a screw made.
+    set_last_command_interface_value_as_state_on_activation: false
 
 gripper_controller:
   ros__parameters:
@@ -38,11 +44,21 @@ gripper_controller:
     # How close to the target counts as reached, in rad of the knuckle (about 1 mm of opening).
     goal_tolerance: 0.01
     # Fingers stopped on an object are a grasp, not a failure: slower than the threshold (rad/s)
-    # for stall_timeout (s) ends the goal. Pads held on a part still jitter some 0.02 rad/s in
-    # Isaac Sim; free, the knuckle closes at about 0.5 rad/s.
+    # for stall_timeout (s) ends the goal. Free, the knuckle closes at about 0.5 rad/s; a part
+    # settling between the pads lets it creep at 0.13 to 0.18 rad/s, and the arm must not move
+    # before that ends; pads still on a part read 0.06 to 0.09 rad/s in Isaac Sim, the parts' fine
+    # collision fields making their contacts jitter.
     allow_stalling: true
     stall_timeout: 1.0
-    stall_velocity_threshold: 0.05
+    stall_velocity_threshold: 0.1
+
+# A learned insertion's joint positions, streamed by deft_lerobot's bridge (command_path position).
+# Loaded inactive; the bridge switches it in for a policy's control and arm_controller back after.
+# Unlike arm_controller it takes joint_7's turns as counted, as a screw needs.
+policy_position_controller:
+  ros__parameters:
+    joints: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6, joint_7]
+    interface_name: position
 
 # Guarded moves (deft_controllers): the tool along a line until a force condition holds. Loaded
 # inactive; it takes the arm's position commands over from arm_controller for a move.
@@ -77,18 +93,22 @@ guarded_motion_controller:
     feedback_rate_hz: 50.0
     # Screws (~/screw) when a goal gives none: the force along the thread's axis (N), the turn
     # (rad/s; at most screw_max_turn_rate_rad_s, below max_joint_velocity_rad_s so the wrist keeps
-    # up) and its acceleration (rad/s^2), the stiffness across the axis (N/m: soft, so the thread
-    # centres the part) and the torque about the axis that ends a run-down (N m).
-    screw_force_n: 3.0
+    # up) and its acceleration (rad/s^2), the stiffness across the axis (N/m) and the torque about
+    # the axis that ends a run-down (N m). The 2F-85 holds a part about a millimetre off its axis:
+    # soft across it and pressing lightly, the part centres in its mate's play (the gearbox cap's
+    # lugs leave 0.2 to 0.3 mm) instead of the fingers tilting it there until it binds.
+    screw_force_n: 1.0
     screw_turn_rate_rad_s: 0.4
     screw_max_turn_rate_rad_s: 0.4
     screw_turn_acceleration_rad_s2: 10.0
-    screw_lateral_stiffness_n_m: 500.0
+    screw_lateral_stiffness_n_m: 100.0
     screw_torque_nm: 0.3
     # How fast the tool gives way to a force ((m/s)/N) and at most (m/s), how far it lets the part
-    # off the axis (m), how far it looks for the thread (m), and its tries after a jam.
+    # off the axis (m: the fingers' offset and the part's play; on the soft spring a wrench bias of
+    # half a newton would carry the tool further, dragging the part), how far it looks for the
+    # thread (m), and its tries after a jam.
     screw_admittance_m_s_per_n: 0.001
     screw_max_speed_m_s: 0.005
-    screw_max_offset_m: 0.002
+    screw_max_offset_m: 0.0015
     screw_approach_m: 0.01
     screw_tries: 3

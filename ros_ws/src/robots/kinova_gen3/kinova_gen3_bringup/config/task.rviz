@@ -1,0 +1,99 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Cell Size: 0.1
+      Plane Cell Count: 12
+      Color: 160; 160; 164
+      Value: true
+    - Class: moveit_rviz_plugin/PlanningScene
+      Name: PlanningScene
+      Planning Scene Topic: /monitored_planning_scene
+      Robot Description: robot_description
+      Scene Geometry:
+        Scene Alpha: 0.9
+        Scene Color: 170; 175; 185
+        Scene Display Time: 0.01
+        Show Scene Geometry: true
+        Voxel Coloring: Z-Axis
+        Voxel Rendering: Occupied Voxels
+      Scene Robot:
+        Attached Body Color: 150; 50; 150
+        Robot Alpha: 1
+        Show Robot Collision: false
+        Show Robot Visual: true
+      Value: true
+    - Class: moveit_rviz_plugin/Trajectory
+      Name: PlannedPath
+      Robot Description: robot_description
+      Trajectory Topic: /display_planned_path
+      Loop Animation: false
+      Show Robot Visual: true
+      Show Robot Collision: false
+      Robot Alpha: 0.25
+      State Display Time: 0.05 s
+      Show Trail: false
+      Value: true
+    - Class: rviz_default_plugins/Axes
+      Name: TCP
+      Reference Frame: tcp
+      Length: 0.06
+      Radius: 0.004
+      Value: true
+    - Class: rviz_default_plugins/Wrench
+      Name: TcpWrench
+      Topic:
+        Value: /state_estimator/tcp_wrench
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Force Color: 255; 40; 40
+      Torque Color: 255; 200; 0
+      Force Arrow Scale: 0.01
+      Torque Arrow Scale: 0.2
+      Arrow Width: 0.3
+      History Length: 1
+      Alpha: 1
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Grasps
+      Topic:
+        Value: /deft_skills/grasps
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+  Global Options:
+    Background Color: 35; 38; 45
+    Fixed Frame: world
+    Frame Rate: 15
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.25
+      Focal Point:
+        X: 0.33
+        Y: 0.0
+        Z: 0.18
+      Name: Current View
+      Pitch: 0.55
+      Target Frame: world
+      Yaw: 5.95
+Window Geometry:
+  Displays:
+    collapsed: true
+  Height: 720
+  Hide Left Dock: true
+  Hide Right Dock: true
+  Width: 1280
+  X: 0
+  Y: 0
