@@ -2,12 +2,6 @@
 
 import pytest
 
-pxr = pytest.importorskip('pxr')
-pytest.importorskip('rclpy')
-
-import world  # noqa: E402
-from pxr import Usd, UsdGeom, UsdLux, UsdShade  # noqa: E402
-
 CFG = {
     'light_intensity': [500.0, 2000.0],
     'light_color_variation': 0.15,
@@ -15,17 +9,19 @@ CFG = {
 }
 
 
-def scene() -> Usd.Stage:
+def test_look_draws_a_light_and_part_colours_in_their_ranges():
+    # Skipped in the test, not on import: ROS's launch_testing pytest plugin imports every module of
+    # the folder, and a skip raised there ends the whole collection.
+    pxr = pytest.importorskip('pxr')
+    pytest.importorskip('rclpy')
+    import world
+    from pxr import Usd, UsdGeom, UsdLux, UsdShade
+
     stage = Usd.Stage.CreateInMemory()
     UsdLux.DomeLight.Define(stage, '/World/DomeLight').CreateIntensityAttr(1000.0)
     UsdGeom.Xform.Define(stage, '/World/Task/shaft')
     shader = UsdShade.Shader.Define(stage, '/World/Task/shaft/Looks/body/surface')
     shader.CreateInput('diffuseColor', pxr.Sdf.ValueTypeNames.Color3f).Set((0.5, 0.5, 0.5))
-    return stage
-
-
-def test_look_draws_a_light_and_part_colours_in_their_ranges():
-    stage = scene()
     look = world.LookRandomizer(stage, ['/World/Task/shaft'], CFG, seed=3)
     seen = set()
     for _ in range(5):
