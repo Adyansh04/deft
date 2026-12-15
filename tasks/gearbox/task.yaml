@@ -49,21 +49,24 @@ parts:
     material: pla
     shapes:
       - {mesh: cad/tray.stl, collision: sdf, sdf_resolution: 512, colour: [0.2, 0.22, 0.25]}
+  # The parts that fit on others have fields as fine as the base's (0.06 to 0.1 mm cells): their
+  # fits leave 0.1 to 0.3 mm, gear A's bore on the shaft and the cap under its lugs; a coarser
+  # field (256 cells) makes gear A's bore grip the shaft and lift it from its socket.
   shaft:
     body: dynamic
     material: pla
     shapes:
-      - {mesh: cad/shaft.stl, collision: sdf, sdf_resolution: 256, colour: [0.85, 0.15, 0.15]}
+      - {mesh: cad/shaft.stl, collision: sdf, sdf_resolution: 512, colour: [0.85, 0.15, 0.15]}
   gear_a:
     body: dynamic
     material: pla
     shapes:
-      - {mesh: cad/gear_a.stl, collision: sdf, sdf_resolution: 256, colour: [0.95, 0.55, 0.1]}
+      - {mesh: cad/gear_a.stl, collision: sdf, sdf_resolution: 512, colour: [0.95, 0.55, 0.1]}
   gear_b:
     body: dynamic
     material: pla
     shapes:
-      - {mesh: cad/gear_b.stl, collision: sdf, sdf_resolution: 256, colour: [0.15, 0.4, 0.85]}
+      - {mesh: cad/gear_b.stl, collision: sdf, sdf_resolution: 512, colour: [0.15, 0.4, 0.85]}
   nut:
     body: dynamic
     material: pla
@@ -73,7 +76,7 @@ parts:
     body: dynamic
     material: pla
     shapes:
-      - {mesh: cad/cap.stl, collision: sdf, sdf_resolution: 256, colour: [0.2, 0.7, 0.3]}
+      - {mesh: cad/cap.stl, collision: sdf, sdf_resolution: 512, colour: [0.2, 0.7, 0.3]}
   slider:
     body: dynamic
     material: pla
@@ -172,7 +175,11 @@ stages:
     guide:
       {from_m: 0.003, step_m: 0.002, push_m: 0.001, align_m: 0.0002, align_deg: 0.5,
        spiral_m: 0.0002, tries: 1}
-    contacts: [[nut, base], [nut, gear_b], [nut, tray]]
+    # MoveIt's fingertip meshes reach below the real pads: opened round the seated nut they touch
+    # gear A's hub, which the real fingertips clear, and the arm must rise from there.
+    contacts:
+      [[nut, base], [nut, gear_b], [nut, tray], [robotiq_85_left_finger_tip_link, gear_a],
+       [robotiq_85_right_finger_tip_link, gear_a]]
   # Across its round sides (fingers along the part's y), which keeps the fingers off the nut while
   # it turns, high enough that the fingertips stay 5 mm above gear A; pushed down with its slots on
   # the lugs, then turned 45 degrees clockwise pressed onto gear A (the lugs have 0.3 mm of play in
@@ -184,7 +191,11 @@ stages:
     release_m: 0.0
     motion: twist
     twist_deg: -45
-    contacts: [[cap, shaft], [cap, gear_a], [cap, tray]]
+    # MoveIt's fingertip meshes reach beyond the real pads and touch the nut once the cap is
+    # turned back to its entry, where the arm lifts it from.
+    contacts:
+      [[cap, shaft], [cap, gear_a], [cap, tray], [robotiq_85_left_finger_tip_link, nut],
+       [robotiq_85_right_finger_tip_link, nut]]
   # By the ends of the handle, so the rear finger pushes it along the rail (pads pushing along their
   # faces slip once the dovetail resists), the fingertips 4 mm above the base's top; brought to
   # 90 mm beyond its stop along the base's +x, past the rail's open end, and pushed to the stop.

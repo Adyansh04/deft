@@ -240,8 +240,11 @@ public:
     /**
      * @brief Holds the arm at joint positions, ending any move without a result.
      * @param[in] positions_rad One position per joint, rad.
+     * @param[in] measured_rad The joints' readings, rad, or none: a joint without stops is held on
+     * its reading's turn, where ros2_control's command limits take its command from.
      */
-    void hold(std::span<const double> positions_rad) noexcept;
+    void hold(
+        std::span<const double> positions_rad, std::span<const double> measured_rad = {}) noexcept;
 
     /**
      * @brief Starts a move from where the arm is held.
@@ -250,6 +253,9 @@ public:
      * @param[in] speed_m_s Top speed, m/s; 0 or less for the default, capped at the limit.
      * @param[in] conditions Conditions that stop the move, at most kMaxConditions.
      * @param[in] keep_tare Keeps the previous move's wrench bias instead of taking a new one.
+     * @param[in] compliant Gives way across the line as a screw does: on a spring of
+     * screw_lateral_stiffness_n_m back to the line, at screw_admittance_m_s_per_n and up to
+     * screw_max_offset_m off it.
      * @return Nothing, or why the move was refused (a static string): a move is running, the
      * request is bad, or keep_tare without an earlier bias.
      */
@@ -258,7 +264,8 @@ public:
         double distance_m,
         double speed_m_s,
         std::span<const GuardCondition> conditions,
-        bool keep_tare) noexcept;
+        bool keep_tare,
+        bool compliant = false) noexcept;
 
     /**
      * @brief Starts a screw from where the arm is held: the part is turned along a thread while
@@ -411,6 +418,9 @@ private:
     [[nodiscard]] double screwTorque() const noexcept;
     bool screwing_{false};
     Screw screw_{};
+    // Whether a line gives way across it, and how far it has, base frame, m.
+    bool line_compliant_{false};
+    Eigen::Vector3d line_give_m_{Eigen::Vector3d::Zero()};
     // Where the screw puts the tool's origin, base frame, m.
     Eigen::Vector3d tool_m_{Eigen::Vector3d::Zero()};
     GuardedResult pending_{};

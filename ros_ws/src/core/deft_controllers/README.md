@@ -39,7 +39,10 @@ That move goes up to 5 cm down at 1 cm/s and stops once the tool presses down wi
   profile (Ruckig) under `max_speed_m_s`, `max_acceleration_m_s2` and `max_jerk_m_s3`, turned
   into joint commands by closed-loop inverse kinematics (damped least squares; a 7-joint arm's
   spare motion is pulled towards where the move started). Each joint command is capped at
-  `max_joint_velocity_rad_s`.
+  `max_joint_velocity_rad_s`. A `compliant` goal gives way across the line to the forces that
+  arise during the move, as a screw does across its axis (`screw_lateral_stiffness_n_m`,
+  `screw_admittance_m_s_per_n`, `screw_max_speed_m_s`, `screw_max_offset_m`): a part drawn out
+  of a close fit centres in it instead of being dragged against its walls.
 - Every cycle it estimates the external wrench at `tip_link` from the joint torques (the gravity
   model of the URDF, as `deft_estimation` does), removes the bias and low-passes it at
   `filter_cutoff_hz`. A condition counts after `min_elapsed_s` of motion and once it has held for

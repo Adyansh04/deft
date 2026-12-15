@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<!--
+  Takes apart the contact task the skills were started with (skills.launch.py task_file): each
+  stage run backwards (RunStage take_apart), its part off its mate and back where it lay before
+  the stage, in the order given:
+
+    stages=cap;pin;collar;ring
+
+  The reverse of the order the stages went on: each part comes off the way it went on, which
+  nothing put on later blocks. Each stage starts from ready, as it does going on. The first stage
+  that fails ends the run with the arm back at ready.
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="DisassembleStages">
+    <Sequence name="disassemble">
+      <LoopString name="each_stage" queue="{stages}" value="{stage}">
+        <Fallback name="stage_or_back">
+          <Sequence name="from_ready">
+            <MoveArmToNamedPose name="to_ready" pose="ready"/>
+            <RunStage name="take_apart" stage="{stage}" take_apart="true"/>
+          </Sequence>
+          <ForceFailure name="give_up">
+            <MoveArmToNamedPose name="back_to_ready" pose="ready"/>
+          </ForceFailure>
+        </Fallback>
+      </LoopString>
+      <MoveArmToNamedPose name="done" pose="ready"/>
+    </Sequence>
+  </BehaviorTree>
+
+  <TreeNodesModel>
+    <SubTree ID="DisassembleStages">
+      <input_port name="stages">The stages, separated by semicolons, in the order they come off: the reverse of the order they went on.</input_port>
+    </SubTree>
+  </TreeNodesModel>
+</root>

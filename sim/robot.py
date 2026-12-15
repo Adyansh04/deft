@@ -94,6 +94,41 @@ def mimic_of(xml: str, joint_name: str) -> tuple[str, float, float] | None:
     return None
 
 
+def couple_mimics(
+    targets: np.ndarray,
+    positions: np.ndarray | None,
+    mimics: list[tuple[int, int, float, float]],
+    lower: np.ndarray,
+) -> None:
+    """Set each mimicking joint's position target from the joint it mimics, in place.
+
+    The real fingers are one mechanism, the simulated ones separate drives. A second finger (a
+    follower with stops of its own) is targeted on the mimic relation, and it and its leader are
+    steered back by half their deviation from it, so a held part stays centred between them. A
+    linkage's passive joint (no stops) is targeted where its leader is, as the real four-bar keeps
+    the pads parallel: on the leader's target, fingers stopped short by a part would tilt the pads
+    and close on past it.
+
+    Args:
+        targets: Every joint's position target (rad, or m); the followers' are set, and a second
+            finger's leader's is steered.
+        positions: Every joint's measured position, or None for a twin set to its targets (every
+            follower then on its leader's target).
+        mimics: Per mimicking joint its index, its leader's index, the multiplier and the offset.
+        lower: Every joint's lower position limit, -inf for a joint without stops.
+    """
+    for follower, leader, multiplier, offset in mimics:
+        if positions is None:
+            targets[follower] = multiplier * targets[leader] + offset
+        elif np.isfinite(lower[follower]):
+            targets[follower] = multiplier * targets[leader] + offset
+            deviation = positions[follower] - (multiplier * positions[leader] + offset)
+            targets[follower] -= deviation / 2.0
+            targets[leader] += deviation / (2.0 * multiplier)
+        else:
+            targets[follower] = multiplier * positions[leader] + offset
+
+
 def origin_matrix(element: ET.Element) -> np.ndarray:
     """Return the 4 x 4 transform of an element's ``origin`` (identity without one)."""
     origin = element.find('origin')

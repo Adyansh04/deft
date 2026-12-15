@@ -1,16 +1,22 @@
 # Run one stage of the task the skills were started with (task.file, its task.yaml's stages): take
 # the stage's part where MoveIt's scene has it, bring it down onto its mate, screw or twist it home
-# as the stage says, let go and check how far from its goal it ended.
+# as the stage says, let go and check how far from its goal it ended. Taken apart, the stage runs
+# backwards: its part comes off its mate the way it went on and goes back where it lay before.
 
 # The stage's name, e.g. "ring".
 string stage
+
+# Take the stage apart instead: the part off its mate and back to its start (scene.start).
+bool take_apart
 ---
 bool success
 string message
 
-# How far the part ended from its goal, metres; valid when success is true.
+# How far the part ended from its goal (taken apart: from its start), metres; valid when success
+# is true.
 float64 goal_error_m
 ---
 # "locating", "grasping", "lifting", "approaching", "inserting", "screwing", "regrasping",
-# "twisting", "releasing", "retreating", "checking"
+# "twisting", "releasing", "retreating", "checking"; taken apart also "removing", "carrying",
+# "placing"
 string phase

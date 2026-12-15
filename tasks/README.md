@@ -27,7 +27,7 @@ simulator (`sim/`) and Isaac Lab (`lab/`) read the same files.
 | `parts` | Each part: `body` (`static` or `dynamic`), `material`, `mass_kg` (optional, wins over the printed mass) and `shapes`. |
 | `parts.<part>.shapes` | Each mesh: `collision` (`sdf`, `convex_hull`, `convex_decomposition` or `none`), `sdf_resolution` (cells along the mesh's longest side), `colour`, `metallic`, `roughness`. |
 | `cable` | A cable from a dynamic part (its plug) to an anchor: radius, mass per metre, bending and torsional stiffness, damping, and its path at the start. |
-| `scene` | Poses: `fixed` for static parts, `start` and `goal` for dynamic ones. |
+| `scene` | Poses: `fixed` for static parts, `start` and `goal` for dynamic ones. A stage taken apart (`run_stage` `take_apart`) puts its part back at its `start`. |
 | `stages` | The steps of the task in order, each one part put at its goal on its mate (below). |
 | `preview` | The arm's joints and the camera views for the preview images. |
 

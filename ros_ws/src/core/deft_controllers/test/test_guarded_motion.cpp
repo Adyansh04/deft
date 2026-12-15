@@ -467,6 +467,40 @@ TEST(GuardedMotion, StopsSoonAfterTheForceCrossesTheThreshold)
     EXPECT_GT(result->wrench.head<3>().dot(kDown), 5.0);
 }
 
+TEST(GuardedMotion, CompliantLineCentresInAFitOffTheLine)
+{
+    // A fit on the line for its first 3 mm and 1 mm off it beyond, holding the part on a 5000 N/m
+    // spring: the tool pushes against it in proportion to how far off its axis it is. The tare,
+    // taken on the line, sees none of it.
+    const Eigen::Vector3d across(1.0, 0.0, 0.0);
+    const auto fit = [across](const Eigen::Vector3d & from) {
+        return [from, across](const KDL::Frame & tool) {
+            const Eigen::Vector3d at = position(tool) - from;
+            Eigen::Vector3d off = at;
+            if (at.dot(kDown) > 0.003)
+            {
+                off -= 0.001 * across;
+            }
+            return Eigen::Vector3d(5000.0 * (off - (kDown * off.dot(kDown))));
+        };
+    };
+    for (const bool compliant : {false, true})
+    {
+        Rig rig(arm(), kStart6);
+        const Eigen::Vector3d from = position(rig.tool());
+        rig.pushing = fit(from);
+        ASSERT_FALSE(rig.motion.start(kDown, 0.01, 0.01, {}, false, compliant).has_value());
+        const auto result = rig.run();
+        ASSERT_TRUE(result.has_value());
+        EXPECT_EQ(result->outcome, GuardedOutcome::kReached);
+        const Eigen::Vector3d moved = position(rig.tool()) - from;
+        EXPECT_NEAR(moved.dot(kDown), 0.01, 2e-4);  // m along the line
+        // Stiff, the tool keeps to the line; compliant, it settles where the fit's spring and its
+        // own (screw_lateral_stiffness_n_m, 500 N/m) balance: 5000 / 5500 of the way.
+        EXPECT_NEAR(moved.dot(across), compliant ? 0.001 * 5000.0 / 5500.0 : 0.0, 1e-4);
+    }
+}
+
 TEST(GuardedMotion, TareRemovesATorqueBias)
 {
     Rig rig(arm(), kStart6);
@@ -571,6 +605,18 @@ TEST(GuardedMotion, FollowsAContinuousJointReadWithinOneTurn)
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(result->outcome, GuardedOutcome::kReached);
     EXPECT_NEAR(rig.q[5], 3.2, 0.01);
+}
+
+TEST(GuardedMotion, HoldsAContinuousJointOnItsReadingsTurn)
+{
+    GuardedMotion motion(arm(false, 3.0, true), "base", "tool", limits());
+    std::vector<double> commanded = kStart6;
+    commanded[5] = 1.5 - 2.0 * std::numbers::pi;  // the last controller's command, a turn down
+    std::vector<double> read = kStart6;
+    read[5] = 1.5;
+    motion.hold(commanded, read);
+    const auto command = motion.step(read, std::vector<double>(6, 0.0));
+    EXPECT_NEAR(command[5], 1.5, 1e-9);
 }
 
 TEST(GuardedMotion, FaultsBeforeAJointLeavesItsLimits)

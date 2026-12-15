@@ -5,8 +5,10 @@ task's preview views (task.yaml, in the world frame) and the robot's snapshot vi
 ``snapshots.views``: in the world frame, or on one of the robot's links, which they then follow).
 ``sim/snapshot`` (std_srvs/Trigger) asks for one set; the ``deft_sim`` node's
 ``snapshot_period_s`` parameter takes a set every so many seconds of simulation time while it is
-above zero. Each set is written as ``<dir>/<nnnn>_<view>.png``; the service's answer names the
-files at once, and the main loop writes them a few frames later.
+above zero, and its ``snapshot_views`` parameter (comma separated, empty for all) names the views
+a set takes, so a run can be filmed from a few of them. Each set is written as
+``<dir>/<nnnn>_<view>.png``; the service's answer names the files at once, and the main loop writes
+them a few frames later.
 
 Python because it runs inside Isaac Sim's own interpreter, as the rest of the simulator.
 """
@@ -87,7 +89,17 @@ class Snapshots:
         self._count = 0
         self._last_periodic_s = -np.inf
         node.declare_parameter('snapshot_period_s', 0.0)
+        node.declare_parameter('snapshot_views', '')
         node.create_service(Trigger, 'sim/snapshot', self._on_request)
+
+    def _chosen(self) -> dict[str, str]:
+        """Return the views a set takes: those ``snapshot_views`` names, or all of them."""
+        names = {
+            name.strip()
+            for name in str(self._node.get_parameter('snapshot_views').value).split(',')
+            if name.strip()
+        }
+        return {name: path for name, path in self._cameras.items() if not names or name in names}
 
     def _queue(self) -> int:
         with self._lock:
@@ -102,7 +114,7 @@ class Snapshots:
             response.message = 'No snapshot views: the task has no preview views, sim.yaml none'
             return response
         number = self._queue()
-        files = [str(self._dir / f'{number:04d}_{name}.png') for name in self._cameras]
+        files = [str(self._dir / f'{number:04d}_{name}.png') for name in self._chosen()]
         response.success = True
         response.message = ' '.join(files)
         return response
@@ -124,7 +136,7 @@ class Snapshots:
 
         size = (int(self._cfg['width_px']), int(self._cfg['height_px']))
         products, annotators = [], {}
-        for name, path in self._cameras.items():
+        for name, path in self._chosen().items():
             product = rep.create.render_product(path, size)
             annotator = rep.AnnotatorRegistry.get_annotator('rgb')
             annotator.attach([product])
