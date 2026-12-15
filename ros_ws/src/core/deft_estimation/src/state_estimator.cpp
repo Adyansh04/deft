@@ -102,7 +102,9 @@ private:
         {
             return;
         }
-        const auto w = estimator_->wrench(q, tau);
+        const auto w = estimator_->wrench(
+            {q.data(), static_cast<std::size_t>(q.size())},
+            {tau.data(), static_cast<std::size_t>(tau.size())});
         geometry_msgs::msg::WrenchStamped out;
         out.header.stamp = msg.header.stamp;
         out.header.frame_id = base_link_;

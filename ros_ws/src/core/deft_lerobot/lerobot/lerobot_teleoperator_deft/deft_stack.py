@@ -10,10 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 from lerobot.teleoperators.config import TeleoperatorConfig
 from lerobot.teleoperators.teleoperator import Teleoperator
 from lerobot_robot_deft.bridge import BridgeClient
-from lerobot_robot_deft.deft_ros import JOINTS
+from lerobot_robot_deft.deft_ros import JOINTS, TurnCounter, wrapped
 
 
 @TeleoperatorConfig.register_subclass('deft_stack')
@@ -43,6 +44,7 @@ class DeftStack(Teleoperator):
         super().__init__(config)
         self.config = config
         self._bridge: BridgeClient | None = None
+        self._turns = TurnCounter(len(JOINTS) - 1)
 
     @property
     def action_features(self) -> dict:
@@ -86,9 +88,14 @@ class DeftStack(Teleoperator):
         """Nothing to configure."""
 
     def get_action(self) -> dict[str, Any]:
-        """Return each joint's commanded position."""
-        commanded = self._bridge.observe().commanded
-        return dict(zip((f'{joint}.pos' for joint in JOINTS), map(float, commanded), strict=True))
+        """Return each joint's commanded position, a continuous joint's counting whole turns."""
+        observation = self._bridge.observe()
+        measured = np.asarray(observation.measured, dtype=float)
+        commanded = np.asarray(observation.commanded, dtype=float)
+        # On deft_ros's turns: the commanded joint within half a turn of where it is.
+        arm = self._turns.track(measured[:-1]) + wrapped(commanded[:-1] - measured[:-1])
+        values = np.r_[arm, commanded[-1]]
+        return dict(zip((f'{joint}.pos' for joint in JOINTS), map(float, values), strict=True))
 
     def send_feedback(self, feedback: dict[str, Any]) -> None:
         """Ignore feedback: the stack's teleoperation takes none."""

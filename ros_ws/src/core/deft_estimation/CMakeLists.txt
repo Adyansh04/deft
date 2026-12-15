@@ -15,6 +15,8 @@ find_package(std_msgs REQUIRED)
 
 add_library(deft_estimation src/wrench_estimator.cpp)
 deft_target_defaults(deft_estimation)
+# Linked into shared libraries: the state estimator's component and the guarded motion controller.
+set_target_properties(deft_estimation PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(deft_estimation PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
@@ -35,12 +37,21 @@ target_link_libraries(state_estimator_component PRIVATE
 rclcpp_components_register_node(state_estimator_component
   PLUGIN "deft_estimation::StateEstimator" EXECUTABLE state_estimator)
 
-install(TARGETS deft_estimation state_estimator_component
+# The wrench model is a library of its own: deft_controllers runs it in its control loop.
+install(TARGETS deft_estimation EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
+install(TARGETS state_estimator_component
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_dependencies(Eigen3 kdl_parser orocos_kdl_vendor)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

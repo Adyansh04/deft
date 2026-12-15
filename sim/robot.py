@@ -21,6 +21,8 @@ log = logging.getLogger('sim.robot')
 IMPORT_SETTINGS = {'merge_fixed_joints': True, 'fix_base': True, 'joint_drive_type': 'force'}
 #: Finished conversions kept in the cache.
 KEEP_CONVERSIONS = 3
+#: A continuous joint's limits in PhysX, degrees: thousands of turns either way.
+CONTINUOUS_LIMIT_DEG = 1.0e6
 ISAAC_VERSION_FILE = Path('/isaac-sim/VERSION')
 
 
@@ -67,6 +69,13 @@ def position_limits(xml: str) -> dict[str, tuple[float, float]]:
                 float(limit.get('upper', '0')),
             )
     return limits
+
+
+def continuous_joints(xml: str) -> set[str]:
+    """Return the names of the URDF's continuous joints (revolute, turning without limit)."""
+    return {
+        j.get('name') for j in ET.fromstring(xml).findall('joint') if j.get('type') == 'continuous'
+    }
 
 
 def mimic_of(xml: str, joint_name: str) -> tuple[str, float, float] | None:
@@ -188,6 +197,32 @@ def set_mujoco_gains(stage, root: str, drives: dict) -> int:
         prim.GetAttribute('mjc:gainPrm').Set(Vt.DoubleArray(gain))
         prim.GetAttribute('mjc:biasPrm').Set(Vt.DoubleArray(bias))
         count += 1
+    return count
+
+
+def unwrap_continuous_joints(stage, root: str, joints: set[str]) -> int:
+    """Give the robot's continuous joints limits no turn reaches, so they turn without end.
+
+    PhysX keeps a revolute joint without limits within +-2 pi: past it, its drive cannot take the
+    joint. A joint with limits counts its whole turns.
+
+    Args:
+        stage: The stage, the robot loaded and its PhysX variant selected.
+        root: The robot's prim.
+        joints: The names of the URDF's continuous joints.
+
+    Returns:
+        The number of joints given limits.
+    """
+    from pxr import Usd, UsdPhysics
+
+    count = 0
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(root)):
+        if prim.GetName() in joints and prim.IsA(UsdPhysics.RevoluteJoint):
+            joint = UsdPhysics.RevoluteJoint(prim)
+            joint.CreateLowerLimitAttr(-CONTINUOUS_LIMIT_DEG)
+            joint.CreateUpperLimitAttr(CONTINUOUS_LIMIT_DEG)
+            count += 1
     return count
 
 

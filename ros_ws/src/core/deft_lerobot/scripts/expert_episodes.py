@@ -18,6 +18,9 @@ stage's contacts are allowed in MoveIt's scene for its duration, and an episode 
 part ends at its goal on its mate (the simulator's ground truth). The gripper then opens, the arm
 goes back to ready and the parts to their start.
 
+With --dataset (the recorder's), a kept episode waits until the recorder has saved it: the recorder
+reads no marker while it saves, and would miss an episode that starts and ends meanwhile.
+
 Python: it sequences ROS services and actions a few times a minute (data generation).
 """
 
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import math
 import os
 import random
@@ -39,10 +43,11 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from control_msgs.action import ParallelGripperCommand
 from deft_msgs.action import MoveArmToNamedPose, RunStage
-from deft_msgs.srv import AllowContacts
+from deft_msgs.srv import AllowContacts, AttachPart
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import SetParameters
 from rclpy.action import ActionClient
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
@@ -93,6 +98,7 @@ class Expert:
         self.pose = ActionClient(node, MoveArmToNamedPose, '/move_arm_to_named_pose')
         self.gripper = ActionClient(node, ParallelGripperCommand, GRIPPER_ACTION)
         self.allow = node.create_client(AllowContacts, '/task_scene/allow_contacts')
+        self.attach = node.create_client(AttachPart, '/task_scene/attach')
         self.poses: dict[str, np.ndarray] = {}
         node.create_subscription(TFMessage, '/sim/objects', self.on_poses, 10)
 
@@ -117,6 +123,13 @@ class Expert:
         response = self.call(self.allow, request)
         if not response.success:
             raise RuntimeError(f'task_scene: {response.message}')
+
+    def detach(self, part: str) -> None:
+        """Put the part back in MoveIt's world, wherever the simulator then has it.
+
+        A part not attached is refused, which changes nothing.
+        """
+        self.call(self.attach, AttachPart.Request(part=part, attach=False))
 
     def mark(self, text: str) -> None:
         """Give the episode marker."""
@@ -171,6 +184,27 @@ class Expert:
         if not response.success:
             raise RuntimeError(f'The simulator did not reset: {response.message}')
 
+    def settle(self, seconds: float, stall_s: float = 10.0) -> None:
+        """Wait for a time on the robot's clock, the simulator's under use_sim_time.
+
+        A slow simulator renders a scene's change in few frames a wall second; its clock counts
+        them. The wait ends early once the clock stands still for ``stall_s`` wall seconds.
+
+        Args:
+            seconds: How long to wait on the robot's clock, s.
+            stall_s: How long the clock may stand still before the wait ends, wall seconds.
+        """
+        clock = self.node.get_clock()
+        end = clock.now() + Duration(seconds=seconds)
+        last, still_since = clock.now(), time.monotonic()
+        while clock.now() < end:
+            rclpy.spin_once(self.node, timeout_sec=0.05)
+            now = clock.now()
+            if now != last:
+                last, still_since = now, time.monotonic()
+            elif time.monotonic() - still_since > stall_s:
+                return
+
 
 def quaternion_matrix(x: float, y: float, z: float, w: float) -> np.ndarray:
     """Return the rotation matrix of a unit quaternion."""
@@ -195,17 +229,55 @@ def pose_matrix(entry: dict) -> np.ndarray:
     return T
 
 
+def stage_contacts(spec: dict, name: str) -> list[tuple[str, str]]:
+    """Return the contacts a stage may make, for MoveIt's scene.
+
+    The gripper's links with the part, its mate, its support and the table; the part with its mate
+    and support; and the stage's own pairs.
+    """
+    stage = next(s for s in spec['stages'] if s['name'] == name)
+    part = stage['part']
+    mate = spec['scene']['goal'][part]['in']
+    support = spec['scene']['start'][part].get('in')
+    near = [x for x in (part, mate, support, 'table') if x]
+    pairs = [(link, x) for link in GRIPPER_LINKS for x in near]
+    pairs += [(part, x) for x in (mate, support) if x]
+    pairs += [tuple(pair) for pair in stage.get('contacts', [])]
+    return pairs
+
+
+def recover(expert: Expert, args: argparse.Namespace, spec: dict) -> None:
+    """Let go of the stage's part and bring the arm back to ready and the parts to their start.
+
+    A failed stage can leave the arm on a part, the part still attached in MoveIt's scene, where
+    no start pose can be planned: the stage's contacts are allowed while the fingers open, the
+    part goes back to the world and the arm backs off.
+    """
+    stage = next(s for s in spec['stages'] if s['name'] == args.stage)
+    pairs = stage_contacts(spec, args.stage)
+    expert.allow_contacts(pairs, True)
+    try:
+        expert.run(
+            expert.gripper,
+            ParallelGripperCommand.Goal(
+                command=JointState(name=[GRIPPER_JOINT], position=[GRIPPER_OPEN_M])
+            ),
+            30.0,
+        )
+        expert.detach(stage['part'])
+        expert.run(expert.pose, MoveArmToNamedPose.Goal(name='ready'), 120.0)
+        expert.reset_before(args.stage)
+    finally:
+        expert.allow_contacts(pairs, False)
+
+
 def run_policy(expert: Expert, args: argparse.Namespace, spec: dict) -> tuple[bool, str]:
     """Run one episode of the stage with the policy; return success and the part's error."""
     stage = next(s for s in spec['stages'] if s['name'] == args.stage)
     part = stage['part']
     goal = spec['scene']['goal'][part]
     mate = goal['in']
-    support = spec['scene']['start'][part].get('in')
-    near = [x for x in (part, mate, support, 'table') if x]
-    pairs = [(link, x) for link in GRIPPER_LINKS for x in near]
-    pairs += [(part, x) for x in (mate, support) if x]
-    pairs += [tuple(pair) for pair in stage.get('contacts', [])]
+    pairs = stage_contacts(spec, args.stage)
     expert.allow_contacts(pairs, True)
     try:
         command = [
@@ -268,6 +340,30 @@ def judge(expert: Expert, part: str, mate: str, goal: np.ndarray) -> tuple[bool,
     )
 
 
+def saved_episodes(root: Path) -> int:
+    """Return the episodes a LeRobot dataset holds by its meta/info.json, 0 before it has one."""
+    try:
+        return int(json.loads((root / 'meta' / 'info.json').read_text())['total_episodes'])
+    except (OSError, ValueError, KeyError):
+        return 0
+
+
+def wait_saved(root: Path, before: int, limit_s: float) -> bool:
+    """Wait until a dataset holds more than ``before`` episodes; return whether it did in time.
+
+    Args:
+        root: The dataset's directory.
+        before: Its episodes before the one waited for.
+        limit_s: The longest wait, in seconds.
+    """
+    deadline = time.monotonic() + limit_s
+    while saved_episodes(root) <= before:
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.5)
+    return True
+
+
 def main() -> int:
     """Run the episodes; return 0 when every one ran, kept or not."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -279,12 +375,18 @@ def main() -> int:
     )
     parser.add_argument('--seed', type=int, default=0, help='Seed of the start poses')
     parser.add_argument('--stage-limit-s', type=float, default=600.0, help='Longest stage, s')
-    parser.add_argument('--settle-s', type=float, default=1.5, help='Rest after a reset, s')
+    parser.add_argument(
+        '--settle-s', type=float, default=1.5, help="Rest after a reset, s on the robot's clock"
+    )
     parser.add_argument('--policy', help='A trained LeRobot policy (its pretrained_model) to run')
     parser.add_argument('--rollout-s', type=int, default=60, help="A policy episode's length, s")
     parser.add_argument('--task-file', default='/deft/tasks/assembly/task.yaml')
     parser.add_argument('--images', default='wrist:480x640,overhead:360x640')
     parser.add_argument('--effort', action='store_true', help='The policy observes efforts')
+    parser.add_argument(
+        '--dataset', type=Path, help="The recorder's dataset: a kept episode waits for its save"
+    )
+    parser.add_argument('--save-limit-s', type=float, default=300.0, help='Longest save wait, s')
     args = parser.parse_args(rclpy.utilities.remove_ros_args(sys.argv)[1:])
     rclpy.init(args=sys.argv)
     node = rclpy.create_node('expert_episodes')
@@ -299,10 +401,15 @@ def main() -> int:
             pose = rng.choice(poses)
             moved = expert.run(expert.pose, MoveArmToNamedPose.Goal(name=pose), 120.0)
             if moved is None or not moved.success:
+                log.warning(f'Episode {n}: the arm did not reach {pose}; recovering')
+                recover(expert, args, spec)
+                moved = expert.run(expert.pose, MoveArmToNamedPose.Goal(name=pose), 120.0)
+            if moved is None or not moved.success:
                 log.warning(f'Episode {n}: the arm did not reach {pose}; skipped')
                 continue
             expert.reset_before(args.stage)
-            time.sleep(args.settle_s)
+            # The recording starts once the reset shows in the cameras' frames.
+            expert.settle(args.settle_s)
             expert.mark(f'record:{n}:{args.task}')
             started = time.monotonic()
             if args.policy:
@@ -313,6 +420,7 @@ def main() -> int:
                 )
                 success = result is not None and result.success
                 reason = 'done' if success else (result.message if result else 'no result')
+            before = saved_episodes(args.dataset) if args.dataset else 0
             expert.mark(f'{"keep" if success else "discard"}:{n}')
             kept += success
             log.info(
@@ -321,6 +429,10 @@ def main() -> int:
             )
             # The recorder reads the verdict at its own rate: hold it a moment.
             time.sleep(1.0)
+            if success and args.dataset and not wait_saved(args.dataset, before, args.save_limit_s):
+                log.warning(f'Episode {n}: not saved after {args.save_limit_s:.0f} s')
+            if not success and not args.policy:
+                recover(expert, args, spec)
         expert.mark('end')
         time.sleep(1.0)
     finally:
