@@ -25,6 +25,7 @@ import omni.usd
 import rclpy
 import robot
 import sensors
+import snapshots
 import task as task_spec
 import task_usd
 import world
@@ -53,6 +54,11 @@ PHYSICS_VARIANTS = {'physx': 'physx', 'newton': 'mujoco'}
 VELOCITY_WINDOW_STEPS = 5
 
 
+def wrap_angle(angle_rad: np.ndarray) -> np.ndarray:
+    """Return angles turned into [-pi, pi), radians."""
+    return np.remainder(angle_rad + math.pi, 2.0 * math.pi) - math.pi
+
+
 class StepStats:
     """Wall time the physics callback takes, averaged between two status lines."""
 
@@ -76,7 +82,10 @@ class Arm:
     """The arm and its gripper, through the robot's articulation.
 
     The joints follow ``isaac_joint_commands`` (position targets); a joint the URDF makes mimic
-    another follows it as the mimic says; every joint's state goes to ``isaac_joint_states``. As a
+    another follows it as the mimic says; every joint's state goes to ``isaac_joint_states``. A
+    continuous joint reads within [-pi, pi) and turns to its target the short way, as a real one's
+    encoder and drive do (PhysX counts whole turns and drives the long way to a target given as
+    its 2 pi equivalent). As a
     twin (``shadow``) the joints are set to the positions on the shadow section's
     ``joint_states_topic`` every step, at rest, and their state goes to its ``state_topic``.
 
@@ -85,6 +94,7 @@ class Arm:
         articulation_root: Prim path of the robot's articulation root.
         urdf: The robot's URDF text, for its mimic tags.
         engine: The physics engine (physx or newton), whose tensor backend the views use.
+        device: Where the engine runs (cpu or cuda): NumPy views on the CPU, Warp views on the GPU.
         shadow: sim.yaml's ``shadow`` section in shadow mode; None when the stack drives the arm.
     """
 
@@ -95,11 +105,14 @@ class Arm:
         articulation_root: str,
         urdf: str,
         engine: str,
+        device: str = 'cpu',
         shadow: dict | None = None,
     ) -> None:
         self.log = node.get_logger()
         self.articulation_root = articulation_root
         self.engine = engine
+        #: NumPy views where PhysX runs on the CPU; Warp views on the GPU (Newton's, PhysX's).
+        self.numpy_views = engine == 'physx' and device == 'cpu'
         self.urdf = urdf
         self.shadow = shadow is not None
         state_topic = shadow['state_topic'] if shadow else 'isaac_joint_states'
@@ -137,9 +150,8 @@ class Arm:
             return
         import omni.physics.tensors as tensors
 
-        # PhysX runs the arm on the CPU (NumPy views), Newton on the GPU (Warp views).
         self.sim_view = tensors.create_simulation_view(
-            'numpy' if self.engine == 'physx' else 'warp',
+            'numpy' if self.numpy_views else 'warp',
             stage_id=omni.usd.get_context().get_stage_id(),
             backend=self.engine,
         )
@@ -158,8 +170,10 @@ class Arm:
         #: within them, as a real joint's encoder reads at its mechanical stop.
         self.lower = np.array([limits.get(n, (-np.inf, np.inf))[0] for n in self.names])
         self.upper = np.array([limits.get(n, (-np.inf, np.inf))[1] for n in self.names])
+        continuous = robot.continuous_joints(self.urdf)
+        self.continuous = np.array([n in continuous for n in self.names])
         self.device = None
-        if self.engine != 'physx':
+        if not self.numpy_views:
             self.device = view.get_dof_positions().device
         self.articulations = self.to_view(np.array([0], dtype=np.int32))
         #: The commanded targets, before the mimic joints' coupling is added to them.
@@ -199,17 +213,9 @@ class Arm:
             if name in self.index:
                 self.nominal[self.index[name]] = value
         targets = self.nominal[None, :].copy()
-        for follower, leader, multiplier, offset in self.mimics:
-            targets[0, follower] = multiplier * targets[0, leader] + offset
-            if not self.shadow:
-                # The real fingers are one mechanism, the simulated ones two drives: both are
-                # steered back onto the mimic relation, so a held part stays centred between them.
-                # Only a second finger (a follower with stops of its own) steers the leader: a
-                # linkage's passive joints (no stops) just follow, or their lag skews the fingers.
-                deviation = q_now[follower] - (multiplier * q_now[leader] + offset)
-                if np.isfinite(self.lower[follower]):
-                    targets[0, follower] -= deviation / 2.0
-                    targets[0, leader] += deviation / (2.0 * multiplier)
+        robot.couple_mimics(targets[0], None if self.shadow else q_now, self.mimics, self.lower)
+        turn = self.continuous
+        targets[0, turn] = q_now[turn] + wrap_angle(targets[0, turn] - q_now[turn])
         if self.shadow and command:
             # The twin shows where the other arm is: set there at rest, the drives holding it.
             self.view.set_dof_positions(self.to_view(targets), self.articulations)
@@ -227,7 +233,9 @@ class Arm:
         msg.header.stamp = Time(seconds=t_s).to_msg()
         # PhysX's limits are soft: a joint pushed against its stop reads a little past it, which
         # ros2_control's limiter takes for a hardware fault (it stops the joint's controller).
-        msg.position = np.clip(q, self.lower, self.upper)[self.free].tolist()
+        reported = q.copy()
+        reported[turn] = wrap_angle(q[turn])
+        msg.position = np.clip(reported, self.lower, self.upper)[self.free].tolist()
         msg.velocity = qd[self.free].tolist()
         msg.effort = effort[self.free].tolist()
         self.pub.publish(msg)
@@ -298,6 +306,7 @@ def simulate(
     log,
     stop: threading.Event,
     depth: sensors.DepthSensor | None = None,
+    snaps: snapshots.Snapshots | None = None,
 ) -> None:
     """Run frames until the app closes or stop is set; log the status every status_period_s."""
     status_period_s = cfg['app']['status_period_s']
@@ -315,11 +324,15 @@ def simulate(
                 log.warning(f'Arm articulation view not ready, retrying: {ensure_error}')
         app.update()
         updates += 1
+        if snaps is not None:
+            snaps.step(app, SimulationManager.get_simulation_time())
         if depth is not None:
             depth.step(SimulationManager.get_simulation_time())
         truth.publish(SimulationManager.get_simulation_time(), arm.valid_sim_view())
-        if reset is not None:
-            reset.apply(arm.valid_sim_view())
+        if reset is not None and reset.apply(arm.valid_sim_view()):
+            # The new poses go out at once: a slow simulation takes seconds of wall time to reach
+            # the next period, and what waits for the reset would see the parts where they were.
+            truth.publish(SimulationManager.get_simulation_time(), arm.valid_sim_view(), now=True)
         now = time.perf_counter()
         if now - wall0 > status_period_s:
             sim_now = SimulationManager.get_simulation_time()
@@ -360,8 +373,10 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         )
         fixed = {}
         reset = None
+        task_views = {}
         if task and not shadow:
             spec = task_spec.load(Path(cfg['world']['tasks_dir']) / task)
+            task_views = spec.preview.get('views', {})
             seed = cfg['world'].get('task_seed')
             if seed is not None:
                 move = task_spec.placement(
@@ -395,7 +410,10 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
                     T = np.eye(4)
                     T[:3, :3], T[:3, 3] = rotation, centre
                     segments[f'{cable_prim}/{task_usd.segment_name(i)}'] = T
-            reset = world.TaskReset(node, spec, bodies, segments)
+            look = cfg['world'].get('look_randomization')
+            if look:
+                look = world.LookRandomizer(stage, list(bodies.values()), look, seed)
+            reset = world.TaskReset(node, spec, bodies, segments, look=look or None)
         usd, urdf = robot.import_robot(
             Path(r['urdf']), Path(r['usd_cache']), r['packages'], r['drives']
         )
@@ -403,6 +421,10 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         prim.GetReferences().AddReference(usd)
         # The importer's USD leaves its physics variant unselected: no bodies, no joints.
         prim.GetVariantSet('Physics').SetVariantSelection(PHYSICS_VARIANTS[cfg['app']['engine']])
+        if cfg['app']['engine'] == 'physx':
+            joints = robot.continuous_joints(urdf)
+            count = robot.unwrap_continuous_joints(stage, '/World/robot', joints)
+            log.info(f'Continuous joints given limits, so PhysX counts their turns: {count}')
         if cfg['app']['engine'] == 'newton':
             count = robot.set_mujoco_gains(stage, '/World/robot', r['drives'])
             log.info(f'MuJoCo actuators given the drives of sim.yaml: {count}')
@@ -411,7 +433,12 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         app.update()
         root = find_articulation_root(stage, '/World/robot')
         arm = Arm(
-            node, articulation_root=root, urdf=urdf, engine=cfg['app']['engine'], shadow=shadow
+            node,
+            articulation_root=root,
+            urdf=urdf,
+            engine=cfg['app']['engine'],
+            device=cfg['app']['device'][cfg['app']['engine']],
+            shadow=shadow,
         )
         truth = world.GroundTruth(
             node, objects, float(cfg['world']['ground_truth_period_s']), fixed
@@ -495,7 +522,13 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
             f'({SimulationManager.get_active_physics_engine()}), render {render_hz} Hz, '
             f'real time {cfg["app"]["real_time"]}, articulation {root}'
         )
-        simulate(app, cfg, arm, truth, reset, stats, log, stop, depth)
+
+        def link_body(link: str) -> tuple[str, np.ndarray]:
+            body, T = robot.frame_in_body(urdf, link)
+            return find_body(stage, '/World/robot', body), T
+
+        snaps = snapshots.Snapshots(node, stage, cfg.get('snapshots', {}), task_views, link_body)
+        simulate(app, cfg, arm, truth, reset, stats, log, stop, depth, snaps)
         if depth is not None:
             depth.stop()
         log.info('Shutting down')

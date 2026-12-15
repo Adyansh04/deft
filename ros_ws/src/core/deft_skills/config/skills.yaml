@@ -15,6 +15,7 @@
       service_wait_s: 3.0
 
     gripper:
+      # Longest wait for the fingers to stop, seconds on the robot's clock (README, Run).
       timeout_s: 15.0
       # Fingers stopped closer than this between the pads hold nothing, metres.
       held_min_width_m: 0.004
@@ -22,6 +23,16 @@
       width_tolerance_m: 0.02
       # The held object's collision box grows by this much in each dimension, metres.
       held_padding_m: 0.005
+
+    # Guarded moves (deft_controllers' guarded motion controller). The robot's overlay names the
+    # controller and the frame its lines are in; no controller: the robot has none, and a guided
+    # insert pushes by position.
+    guarded:
+      controller: ""
+      base_frame: ""
+      # The controller MoveIt moves the arm with, which the guarded one takes the arm over from.
+      trajectory_controller: "arm_controller"
+      controller_manager: "/controller_manager"
 
     camera:
       # The camera the skills look through, by its name in the profile; empty: the robot's only one.
@@ -115,6 +126,10 @@
       # moves onto the mate (0.1: 10 mm/s) and of the screw's and twist's turns (0.6: 0.3 rad/s).
       insert_velocity_scale: 0.1
       turn_velocity_scale: 0.6
+      # With guarded moves, a guided insert's moves onto the mate stop once the part presses along
+      # them with more than this, N, and go at this speed, m/s.
+      insert_force_n: 10.0
+      insert_speed_m_s: 0.01
       # The largest turn of one straight move of a twist: Pilz turns the shorter way, so under half
       # a turn.
       max_turn_step_deg: 90.0
@@ -137,3 +152,23 @@
       settle_s: 1.0
       goal_tolerance_m: 0.003
       goal_tolerance_deg: 20.0
+      # A stage taken apart lets its part go this far above where it lay before the stage, metres,
+      # so it settles into its pocket, and the part may end this far from there, metres.
+      drop_m: 0.002
+      start_tolerance_m: 0.005
+      # Pulled off its mate by a guarded move, a part that resists past this force is held on, N:
+      # above the gearbox's fits' friction (gear B on its post takes about 11 N), below the force
+      # the fingers slip at.
+      pull_force_n: 30.0
+      # Turned off by a guarded move, a screw or a twist may take this torque about its axis before
+      # it counts as held back, N m: a part turned home takes more to start than the torque that
+      # seats a run-down (the guarded motion controller's screw_torque_nm).
+      breakaway_torque_nm: 1.0
+      # The stages a trained policy inserts instead of the scripted moves, comma separated (empty:
+      # all scripted): deft_lerobot's run_policy.py serves them at policy_endpoint; an insertion
+      # may take policy_timeout_s, seconds of the robot's clock (the simulator's under
+      # use_sim_time); a cancel tells the bridge it moves the arm through to stop.
+      policy_stages: ""
+      policy_endpoint: "tcp://127.0.0.1:5592"
+      policy_bridge: "tcp://127.0.0.1:5590"
+      policy_timeout_s: 120.0

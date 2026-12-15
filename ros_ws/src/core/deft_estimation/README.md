@@ -17,9 +17,13 @@ ros2 launch deft_estimation state_estimator.launch.py use_sim_time:=true
 
 - The wrench: the joint torques minus the arm's gravity torques (a KDL model built from the URDF's
   masses) are taken as external, and mapped to a wrench at the arm's TCP through the pseudo-inverse
-  of the Jacobian's transpose, expressed in the arm's base frame. Friction and the motors' current-to-torque
-  error stay in the estimate, so it suits contact detection and coarse force feedback, not force
-  control. Near singular poses (the folded rest pose) it means little.
+  of the Jacobian's transpose, expressed in the arm's base frame. It is the wrench the arm exerts.
+  Friction and the motors' current-to-torque error stay in the estimate, so it suits contact
+  detection and coarse force feedback, not force control. Near singular poses (the folded rest
+  pose) it means little.
+- The model (`WrenchEstimator`) is also a library, `deft_estimation::deft_estimation`: it
+  allocates nothing per call, so `deft_controllers`' guarded motion controller runs it in its
+  control loop.
 - The grasp: the gripper holds something while its torque stays above
   `grasp_effort_threshold_nm` with the fingers more than `grasp_min_opening_m` apart, for
   `grasp_samples` joint states in a row.

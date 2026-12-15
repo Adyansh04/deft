@@ -5,14 +5,19 @@
 
     stages=ring;collar;pin;cap
 
-  The first stage that fails ends the run with the arm back at ready.
+  Each stage starts from ready, as a stage's recorded episodes do: from elsewhere, an arm with more
+  joints than the pose needs reaches the stage's poses in other postures. The first stage that
+  fails ends the run with the arm back at ready.
 -->
 <root BTCPP_format="4">
   <BehaviorTree ID="AssembleStages">
     <Sequence name="assemble">
       <LoopString name="each_stage" queue="{stages}" value="{stage}">
         <Fallback name="stage_or_back">
-          <RunStage name="run" stage="{stage}"/>
+          <Sequence name="from_ready">
+            <MoveArmToNamedPose name="to_ready" pose="ready"/>
+            <RunStage name="run" stage="{stage}"/>
+          </Sequence>
           <ForceFailure name="give_up">
             <MoveArmToNamedPose name="back_to_ready" pose="ready"/>
           </ForceFailure>

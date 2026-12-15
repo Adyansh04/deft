@@ -21,6 +21,8 @@ log = logging.getLogger('sim.robot')
 IMPORT_SETTINGS = {'merge_fixed_joints': True, 'fix_base': True, 'joint_drive_type': 'force'}
 #: Finished conversions kept in the cache.
 KEEP_CONVERSIONS = 3
+#: A continuous joint's limits in PhysX, degrees: thousands of turns either way.
+CONTINUOUS_LIMIT_DEG = 1.0e6
 ISAAC_VERSION_FILE = Path('/isaac-sim/VERSION')
 
 
@@ -69,6 +71,13 @@ def position_limits(xml: str) -> dict[str, tuple[float, float]]:
     return limits
 
 
+def continuous_joints(xml: str) -> set[str]:
+    """Return the names of the URDF's continuous joints (revolute, turning without limit)."""
+    return {
+        j.get('name') for j in ET.fromstring(xml).findall('joint') if j.get('type') == 'continuous'
+    }
+
+
 def mimic_of(xml: str, joint_name: str) -> tuple[str, float, float] | None:
     """Return the joint a joint mimics, with the multiplier and offset, or None.
 
@@ -83,6 +92,41 @@ def mimic_of(xml: str, joint_name: str) -> tuple[str, float, float] | None:
                 float(mimic.get('offset', '0')),
             )
     return None
+
+
+def couple_mimics(
+    targets: np.ndarray,
+    positions: np.ndarray | None,
+    mimics: list[tuple[int, int, float, float]],
+    lower: np.ndarray,
+) -> None:
+    """Set each mimicking joint's position target from the joint it mimics, in place.
+
+    The real fingers are one mechanism, the simulated ones separate drives. A second finger (a
+    follower with stops of its own) is targeted on the mimic relation, and it and its leader are
+    steered back by half their deviation from it, so a held part stays centred between them. A
+    linkage's passive joint (no stops) is targeted where its leader is, as the real four-bar keeps
+    the pads parallel: on the leader's target, fingers stopped short by a part would tilt the pads
+    and close on past it.
+
+    Args:
+        targets: Every joint's position target (rad, or m); the followers' are set, and a second
+            finger's leader's is steered.
+        positions: Every joint's measured position, or None for a twin set to its targets (every
+            follower then on its leader's target).
+        mimics: Per mimicking joint its index, its leader's index, the multiplier and the offset.
+        lower: Every joint's lower position limit, -inf for a joint without stops.
+    """
+    for follower, leader, multiplier, offset in mimics:
+        if positions is None:
+            targets[follower] = multiplier * targets[leader] + offset
+        elif np.isfinite(lower[follower]):
+            targets[follower] = multiplier * targets[leader] + offset
+            deviation = positions[follower] - (multiplier * positions[leader] + offset)
+            targets[follower] -= deviation / 2.0
+            targets[leader] += deviation / (2.0 * multiplier)
+        else:
+            targets[follower] = multiplier * positions[leader] + offset
 
 
 def origin_matrix(element: ET.Element) -> np.ndarray:
@@ -188,6 +232,32 @@ def set_mujoco_gains(stage, root: str, drives: dict) -> int:
         prim.GetAttribute('mjc:gainPrm').Set(Vt.DoubleArray(gain))
         prim.GetAttribute('mjc:biasPrm').Set(Vt.DoubleArray(bias))
         count += 1
+    return count
+
+
+def unwrap_continuous_joints(stage, root: str, joints: set[str]) -> int:
+    """Give the robot's continuous joints limits no turn reaches, so they turn without end.
+
+    PhysX keeps a revolute joint without limits within +-2 pi: past it, its drive cannot take the
+    joint. A joint with limits counts its whole turns.
+
+    Args:
+        stage: The stage, the robot loaded and its PhysX variant selected.
+        root: The robot's prim.
+        joints: The names of the URDF's continuous joints.
+
+    Returns:
+        The number of joints given limits.
+    """
+    from pxr import Usd, UsdPhysics
+
+    count = 0
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(root)):
+        if prim.GetName() in joints and prim.IsA(UsdPhysics.RevoluteJoint):
+            joint = UsdPhysics.RevoluteJoint(prim)
+            joint.CreateLowerLimitAttr(-CONTINUOUS_LIMIT_DEG)
+            joint.CreateUpperLimitAttr(CONTINUOUS_LIMIT_DEG)
+            count += 1
     return count
 
 

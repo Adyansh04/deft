@@ -1,10 +1,12 @@
 #include "deft_estimation/wrench_estimator.hpp"
 
+#include <Eigen/Cholesky>
 #include <Eigen/Core>
-#include <Eigen/QR>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 #include <kdl/chain.hpp>
@@ -22,13 +24,18 @@ namespace deft_estimation
 namespace
 {
 constexpr double kGravityMps2 = 9.81;
+// Keeps the normal equations solvable at a singular pose; far below any torque a motor resolves.
+constexpr double kDamping = 1e-9;
 
-KDL::JntArray toKdl(const Eigen::VectorXd & v)
-{
-    KDL::JntArray out(static_cast<unsigned int>(v.size()));
-    out.data = v;
-    return out;
-}
+// Bounded sizes keep Eigen's storage and products off the heap.
+using JacobianMatrix = Eigen::Matrix<double, 6, Eigen::Dynamic, 0, 6, WrenchEstimator::kMaxJoints>;
+using JointSquare = Eigen::Matrix<
+    double,
+    Eigen::Dynamic,
+    Eigen::Dynamic,
+    0,
+    WrenchEstimator::kMaxJoints,
+    WrenchEstimator::kMaxJoints>;
 }  // namespace
 
 std::optional<WrenchEstimator> WrenchEstimator::fromUrdf(
@@ -36,7 +43,8 @@ std::optional<WrenchEstimator> WrenchEstimator::fromUrdf(
 {
     KDL::Tree tree;
     KDL::Chain chain;
-    if (!kdl_parser::treeFromString(urdf, tree) || !tree.getChain(base_link, tip_link, chain))
+    if (!kdl_parser::treeFromString(urdf, tree) || !tree.getChain(base_link, tip_link, chain)
+        || chain.getNrOfJoints() > static_cast<unsigned int>(kMaxJoints))
     {
         return std::nullopt;
     }
@@ -47,6 +55,9 @@ WrenchEstimator::WrenchEstimator(const KDL::Chain & chain)
     : chain_(std::make_unique<KDL::Chain>(chain))
     , dynamics_(std::make_unique<KDL::ChainDynParam>(*chain_, KDL::Vector(0.0, 0.0, -kGravityMps2)))
     , jacobian_(std::make_unique<KDL::ChainJntToJacSolver>(*chain_))
+    , q_(chain_->getNrOfJoints())
+    , gravity_(chain_->getNrOfJoints())
+    , jac_(chain_->getNrOfJoints())
 {}
 
 unsigned int WrenchEstimator::joints() const noexcept
@@ -54,21 +65,45 @@ unsigned int WrenchEstimator::joints() const noexcept
     return chain_->getNrOfJoints();
 }
 
-Eigen::VectorXd WrenchEstimator::gravityTorque(const Eigen::VectorXd & q)
+void WrenchEstimator::setPose(std::span<const double> q) noexcept
 {
-    KDL::JntArray gravity(joints());
-    dynamics_->JntToGravity(toKdl(q), gravity);
-    return gravity.data;
+    for (unsigned int i = 0; i < q_.rows(); ++i)
+    {
+        q_(i) = i < q.size() ? q[i] : 0.0;
+    }
 }
 
-Eigen::Matrix<double, 6, 1> WrenchEstimator::wrench(
-    const Eigen::VectorXd & q, const Eigen::VectorXd & tau)
+WrenchEstimator::Joints WrenchEstimator::gravityTorque(std::span<const double> q) noexcept
 {
-    KDL::Jacobian jac(joints());
-    jacobian_->JntToJac(toKdl(q), jac);
-    const Eigen::VectorXd external = tau - gravityTorque(q);
-    // tau_ext = J^T F, solved in the least-squares sense (exact for a non-singular 6-joint arm).
-    return jac.data.transpose().completeOrthogonalDecomposition().solve(external);
+    setPose(q);
+    dynamics_->JntToGravity(q_, gravity_);
+    return gravity_.data;
+}
+
+WrenchEstimator::Wrench WrenchEstimator::wrench(
+    std::span<const double> q, std::span<const double> tau) noexcept
+{
+    setPose(q);
+    dynamics_->JntToGravity(q_, gravity_);
+    jacobian_->JntToJac(q_, jac_);
+    const auto n = static_cast<Eigen::Index>(joints());
+    Joints external(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+    {
+        const auto at = static_cast<std::size_t>(i);
+        external(i) = (at < tau.size() ? tau[at] : 0.0) - gravity_(static_cast<unsigned int>(i));
+    }
+    const JacobianMatrix jac = jac_.data;
+    // tau_ext = J^T F: the least-squares F with six joints or more, the least-norm F with fewer.
+    if (n >= 6)
+    {
+        const Eigen::Matrix<double, 6, 6> normal =
+            jac * jac.transpose() + kDamping * Eigen::Matrix<double, 6, 6>::Identity();
+        return normal.ldlt().solve(jac * external);
+    }
+    const JointSquare normal = jac.transpose() * jac + kDamping * JointSquare::Identity(n, n);
+    const Joints torque_share = normal.ldlt().solve(external);
+    return jac * torque_share;
 }
 
 GraspDetector::GraspDetector(double effort_threshold_nm, double min_opening_m, int samples) noexcept

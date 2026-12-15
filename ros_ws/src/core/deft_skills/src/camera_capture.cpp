@@ -10,6 +10,8 @@
 #include <thread>
 #include <utility>
 
+#include "deft_skills/robot_clock.hpp"
+
 #include <cv_bridge/cv_bridge.hpp>
 #include <tf2/exceptions.hpp>
 #include <tf2_eigen/tf2_eigen.hpp>
@@ -54,7 +56,8 @@ CameraCapture::CameraCapture(rclcpp::Node & node, CameraSettings settings, tf2_r
 std::expected<CapturedFrame, std::string> CameraCapture::capture(const std::atomic<bool> & cancel)
 {
     const rclcpp::Time earliest = node_.now() + rclcpp::Duration(settings_.settle);
-    const auto deadline = std::chrono::steady_clock::now() + settings_.settle + settings_.timeout;
+    RobotDeadline deadline(
+        node_.get_clock(), rclcpp::Duration(settings_.settle + settings_.timeout));
     const auto window_ns = std::chrono::nanoseconds(settings_.pair_window).count();
     sensor_msgs::msg::Image::ConstSharedPtr colour;
     sensor_msgs::msg::Image::ConstSharedPtr depth;
@@ -78,7 +81,7 @@ std::expected<CapturedFrame, std::string> CameraCapture::capture(const std::atom
         {
             break;
         }
-        if (std::chrono::steady_clock::now() > deadline)
+        if (deadline.passed())
         {
             return std::unexpected(
                 std::format(

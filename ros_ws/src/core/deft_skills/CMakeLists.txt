@@ -40,6 +40,8 @@ install(TARGETS deft_skills_core
 )
 
 find_package(control_msgs REQUIRED)
+find_package(controller_manager_msgs REQUIRED)
+find_package(cppzmq REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(moveit_msgs REQUIRED)
@@ -57,6 +59,7 @@ find_package(geometric_shapes REQUIRED)
 find_package(moveit_core REQUIRED)
 find_package(tf2_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(trajectory_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 
 # A plugin loaded by the component container or the generated executable: nothing links it.
@@ -70,6 +73,7 @@ add_library(skills_component SHARED
 )
 target_link_libraries(skills_component PRIVATE
   deft_skills_core
+  cppzmq
   deft_robot::deft_robot
   moveit_core::moveit_collision_detection
   cv_bridge::cv_bridge
@@ -81,11 +85,13 @@ target_link_libraries(skills_component PRIVATE
   tf2_eigen::tf2_eigen
   tf2_ros::tf2_ros
   ${control_msgs_TARGETS}
+  ${controller_manager_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
   ${moveit_msgs_TARGETS}
   ${deft_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
   ${std_msgs_TARGETS}
+  ${trajectory_msgs_TARGETS}
   ${visualization_msgs_TARGETS}
   ${shape_msgs_TARGETS}
 )
@@ -139,6 +145,14 @@ if(BUILD_TESTING)
     test/test_core.cpp test/test_place_target.cpp test/test_task_stages.cpp)
   target_link_libraries(test_skills_core deft_skills_core opencv_imgproc)
   deft_target_defaults(test_skills_core)
+  ament_add_gtest(test_robot_clock test/test_robot_clock.cpp)
+  target_include_directories(test_robot_clock PRIVATE include)
+  target_link_libraries(test_robot_clock rclcpp::rclcpp)
+  deft_target_defaults(test_robot_clock)
+  ament_add_gtest(test_trajectory_turns test/test_trajectory_turns.cpp)
+  target_include_directories(test_trajectory_turns PRIVATE include)
+  target_link_libraries(test_trajectory_turns ${trajectory_msgs_TARGETS})
+  deft_target_defaults(test_trajectory_turns)
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)

@@ -64,11 +64,23 @@ TEST(TaskStages, ReadsEachStageWithItsGoalAndMate)
     EXPECT_EQ(stages[0].symmetry, 2);
     ASSERT_EQ(stages[0].contacts.size(), 1U);
     EXPECT_EQ(stages[0].contacts[0].second, "base");
+    ASSERT_TRUE(stages[0].start.has_value());
+    EXPECT_NEAR(stages[0].start->translation().y(), -0.042, 1e-12);
+    EXPECT_TRUE(stages[0].start->linear().col(0).isApprox(-Eigen::Vector3d::UnitX(), 1e-12));
     EXPECT_EQ(stages[1].motion, StageMotion::kScrew);
     EXPECT_EQ(stages[1].symmetry, 1);
     EXPECT_TRUE(stages[1].support.empty());
+    EXPECT_FALSE(stages[1].start.has_value());
     EXPECT_EQ(stages[2].mate, "collar");
     EXPECT_NEAR(stages[2].twist_rad, -std::numbers::pi / 6.0, 1e-12);
+}
+
+TEST(TaskStages, APartsContactsLeaveOutPairsWithoutIt)
+{
+    Stage stage;
+    stage.part = "shaft";
+    stage.contacts = {{"shaft", "base"}, {"finger_tip", "base"}, {"tray", "shaft"}};
+    EXPECT_EQ(partContacts(stage), (std::vector<std::string>{"base", "tray"}));
 }
 
 TEST(TaskStages, GraspPointsTheGripperDownWithTheFingersAcrossTheFlats)
@@ -146,8 +158,17 @@ TEST(TaskStages, AnInsertMayGoItsLastMillimetresGuided)
     EXPECT_NEAR(read.align_m, 0.0001, 1e-12);
     EXPECT_NEAR(read.align_rad, 0.5 * std::numbers::pi / 180.0, 1e-12);
     EXPECT_NEAR(read.spiral_m, 0.0008, 1e-12);
+    EXPECT_NEAR(read.turn_rad, 0.0, 1e-15);
     EXPECT_EQ(read.tries, 12);
+    const std::string turning = guide.substr(0, guide.size() - 2) + ", turn_deg: 2}}";
+    EXPECT_NEAR(
+        parseStages(withStage(ring + ", motion: insert" + turning))[0].guide->turn_rad,
+        2.0 * std::numbers::pi / 180.0,
+        1e-12);
     EXPECT_FALSE(parseStages(withStage(ring + ", motion: insert}"))[0].guide.has_value());
+    EXPECT_TRUE(parseStages(withStage(
+        ring + ", motion: screw, screw: {pitch_m: 0.004, turns: 2}" + guide))[0]
+                    .guide.has_value());
     EXPECT_THROW(
         (void)parseStages(withStage(ring + ", motion: twist, twist_deg: 30" + guide)),
         std::invalid_argument);
@@ -192,6 +213,29 @@ TEST(TaskStages, ASearchSpiralsOutAcrossTheApproachAxis)
         EXPECT_NEAR(off.norm(), 0.0008 * std::sqrt(attempt / 12.0), 1e-12);
     }
     EXPECT_GT((searchOffset(plug, guide, 1) - searchOffset(plug, guide, 2)).norm(), 1e-4);
+}
+
+TEST(TaskStages, AGraspMayGiveThePartsWidth)
+{
+    const std::string ring =
+        "  - {name: ring, part: ring, approach_m: 0.03, release_m: 0.0, motion: insert, grasp: ";
+    EXPECT_NEAR(parseStages(withStage(ring + "{opening_m: 0.02}}"))[0].width_m, 0.0, 1e-15);
+    EXPECT_NEAR(
+        parseStages(withStage(ring + "{opening_m: 0.02, width_m: 0.03}}"))[0].width_m, 0.03, 1e-12);
+    EXPECT_THROW(
+        (void)parseStages(withStage(ring + "{opening_m: 0.02, width_m: 0}}")),
+        std::invalid_argument);
+}
+
+TEST(TaskStages, ASearchTurnsEitherWaySmallestFirst)
+{
+    const InsertGuide guide{.turn_rad = 0.05, .tries = 6};
+    const std::vector<double> expected{0.05, -0.05, 0.1, -0.1, 0.15, -0.15};
+    for (int attempt = 1; attempt <= guide.tries; ++attempt)
+    {
+        EXPECT_NEAR(searchTurn(guide, attempt), expected[attempt - 1], 1e-12);
+    }
+    EXPECT_NEAR(searchTurn(InsertGuide{.tries = 4}, 3), 0.0, 1e-15);
 }
 
 TEST(TaskStages, RefusesBadStages)

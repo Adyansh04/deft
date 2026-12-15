@@ -9,8 +9,9 @@ bridge node over ZMQ instead of rclpy.
 - `lerobot_bridge` (C++) serves the arm's joint positions, efforts and commanded positions (the
   trajectory controller's), its cameras' colour images (`cameras`, `camera_topics`: the wrist and
   the overhead camera) and an episode marker (`/lerobot/episode`, latched `std_msgs/String`), and
-  turns joint targets into MoveIt Servo joint jogs (so Servo checks collisions and joint limits)
-  and gripper goals.
+  turns joint targets into gripper goals and either MoveIt Servo joint jogs (so Servo checks
+  collisions and joint limits) or a ramped reference for a position controller switched in while
+  a client has control (`command_path`).
 - `lerobot/lerobot_robot_deft`: LeRobot's `deft_ros` robot. Observations: `joint1.pos` to
   `joint6.pos` (rad), `gripper.pos` (one finger's travel, m), with `--robot.effort=true` each
   joint's effort, and the cameras of `--robot.images` (default `wrist:480x640`; an image served
@@ -67,8 +68,13 @@ HF_HUB_OFFLINE=1 PYTHONPATH=$PWD /opt/lerobot-venv/bin/python record_episodes.py
     --root /deft/data/lerobot/assembly_ring --repo-id local/assembly_ring \
     --images wrist:480x640,overhead:360x640 --effort --episodes 20 &
 ros2 run deft_lerobot expert_episodes.py --stage ring --episodes 20 \
-    --task "Put the ring on the post" --ros-args -p use_sim_time:=true
+    --task "Put the ring on the post" --dataset /deft/data/lerobot/assembly_ring \
+    --ros-args -p use_sim_time:=true
 ```
+
+`--dataset` names the recorder's dataset: after a kept episode the expert waits (up to
+`--save-limit-s`, 300 s) until the recorder has saved it, since the recorder reads no marker while
+it saves and would miss an episode that started and ended meanwhile.
 
 Pick-and-carry demonstrations for another robot, here the Kinova Gen3 (its bringup's profile and
 its overlay for the bridge, which names its camera), with the simulator on the Gen3's config and
@@ -99,9 +105,25 @@ its mate (the simulator's ground truth). `run_policy.py` gives the policy the ro
 observation, efforts included, where `lerobot-rollout` keeps only a robot's `.pos` and `.vel`
 state.
 
-A LeRobot policy drives the arm through `deft_ros` without `passive`: its joint targets go
-through Servo, so a target the arm cannot reach without a collision or past a joint limit stops
-it there. `deft_lerobot.py train` hands over to LeRobot's `lerobot-train`, and
+As a service (`run_policy.py --serve <robot>_bringup/config/policies.yaml`) it runs a stage's policy
+each time the skills ask (`deft_skills`' `task.policy_stages`): from where they hand the part over
+until the policy has let go of it and the gripper has opened (the arm held where it is, for
+`release_s` at most), or the stage's `max_s`; steps follow the robot's clock (its joint states'
+stamps), so a simulator slower than the wall clock gets a step every 1/fps of its time. The file
+gives the endpoint (`tcp://127.0.0.1:5592`, frames `run` and the stage's name; the reply `ok`, the
+steps and when the policy let go, or `error` and why), what the policies observe, and per stage the
+checkpoint, task text, `max_s` and opening. A joint without stops (`continuous_joints`) is given to
+a policy within a turn of zero at the episode's start, as the simulator's datasets hold it. The
+gripper's action in the datasets is its measured opening, so the gripper is commanded closed
+(`knuckle_closed`) while the policy keeps it nearer the opening its training data held the part at
+(`held_knuckle`) than the stage's open one (`open_knuckle`), and open once it lets go.
+
+A LeRobot policy drives the arm through `deft_ros` without `passive`. With `command_path: servo`
+its joint targets go through Servo, so a target the arm cannot reach without a collision or past a
+joint limit stops it there; Servo also slows the arm within its proximity threshold of anything in
+the planning scene, which halts an insertion. A policy that touches parts on purpose (a learned
+insertion) runs with `command_path: position`, as position drives took its targets in the lab.
+`deft_lerobot.py train` hands over to LeRobot's `lerobot-train`, and
 `deft_lerobot.py rollout` to `lerobot-rollout`, for a policy that observes no efforts.
 
 ## The bridge
@@ -109,19 +131,45 @@ it there. `deft_lerobot.py train` hands over to LeRobot's `lerobot-train`, and
 | Topic, service or action | Type | Direction |
 |---|---|---|
 | `/joint_states` | `sensor_msgs/JointState` | In |
-| `/arm_controller/controller_state` | `control_msgs/JointTrajectoryControllerState` | In: the commanded positions |
+| `/arm_controller/controller_state` | `control_msgs/JointTrajectoryControllerState` | In: the commanded positions (its `output`, what the joints are sent) |
+| `/<guarded_controller>/controller_state` | `control_msgs/JointTrajectoryControllerState` | In: the commanded positions while that controller drives the arm |
 | `/wrist_camera/color/image_raw` | `sensor_msgs/Image` (rgb8 or bgr8) | In |
-| `/servo_node/delta_joint_cmds` | `control_msgs/JointJog` | Out, at 100 Hz while targets come |
-| `/servo_node/switch_command_type` | `moveit_msgs/ServoCommandType` | Called: joint jog |
+| `/servo_node/delta_joint_cmds` | `control_msgs/JointJog` | Out (`servo`), at 100 Hz while targets come |
+| `/servo_node/switch_command_type` | `moveit_msgs/ServoCommandType` | Called (`servo`): joint jog |
+| `/<position_controller>/commands` | `std_msgs/Float64MultiArray` | Out (`position`), at 100 Hz while targets come |
+| `/controller_manager/switch_controller` | `controller_manager_msgs/SwitchController` | Called (`position`): the arm to `position_controller` and back |
 | `/gripper_controller/gripper_cmd` | `control_msgs/ParallelGripperCommand` | Goals |
+| `/robot_description` | `std_msgs/String` (latched) | In: which joints turn without stops |
+| `/state_estimator/tcp_wrench` (`wrench_topic`) | `geometry_msgs/WrenchStamped` | In, when the force guard is on |
 
 The ZMQ protocol (`include/deft_lerobot/bridge_protocol.hpp`) is request-reply on
-`tcp://127.0.0.1:5590`: `observe`, `act` with the seven targets, `release`. A joint's jog velocity
-is `jog_gain` (10 /s) times its distance to the target, capped at `max_jog_velocity` (1 rad/s);
-when no target has come for `target_timeout_s` (0.5 s) the bridge stops jogging and Servo ramps
-the arm down. Parameters: `config/lerobot_bridge.yaml`, then the robot's profile (its arm's
-joints and trajectory controller, the gripper's joint and action) and its overlay for the bridge
-(the cameras and their topics, the gripper's deadband and effort), the robot's in
+`tcp://127.0.0.1:5590`: `observe`, `act` with the seven targets, `release`, `stop`. Through Servo
+(`command_path: servo`), a joint's jog velocity is `jog_gain` (10 /s) times its distance to the
+target (the short way round for a joint the URDF makes continuous), capped at `max_jog_velocity` (1
+rad/s). Through the position controller (`command_path: position`, a forward controller of the arm's
+positions that the bridge switches in for a client's control and back to the trajectory controller
+after it), each joint's reference starts at its measured position and steps towards the target at up
+to `max_jog_velocity`, never more than `max_lead_rad` (0.1 rad) off the measured position, so a
+blocked joint presses with a bounded command. Targets and references count turns during a
+client's control: from the joint state as control starts, which is where ros2_control's command
+limits take the controller's commands from, the bridge counts a joint without stops' turns, and
+`run_policy.py` puts a policy's targets on that turn, so a screw's target, turns away, is reached
+the long way (the trajectory controller keeps such a joint within half a turn and cannot follow a
+stream across it). Between controls the bridge reports such a joint as the joint states give it.
+When no target has come for `target_timeout_s` (0.5 s) the bridge stops: Servo ramps the arm down,
+or the controller holds it where it is. Each time a client takes control the gripper's goal is sent
+again, since the skills may have moved the gripper meanwhile. The force guard (`max_force_n`,
+`max_torque_nm`; 0 by default, off) tares `deft_estimation`'s tool wrench when the arm starts on a
+client's targets, low-passes it (`wrench_filter_hz`, 5 Hz) and stops the arm once it has stayed past
+either limit for `force_hold_s` (0.1 s), logging the largest wrench it saw when each control ends;
+it refuses targets without that wrench, and after a trip, until a `release`. `stop`, which a skill
+sends to take the arm back, refuses them the same way. Once a client's control ends (no targets,
+`release`, `stop` or a trip) Servo is paused (`pause_service`), so the skills' next moves get the
+arm's controller, and it is unpaused when targets come again; the position path holds the arm where
+it is and hands it back to the trajectory controller instead. Parameters:
+`config/lerobot_bridge.yaml`, then the robot's profile (its arm's joints and trajectory controller,
+the gripper's joint and action) and its overlay for the bridge (the cameras and their topics, the
+gripper's deadband and effort, `guarded_controller`, `command_path`), the robot's in
 `<robot>_bringup/config/`.
 
 ## Tests
@@ -130,7 +178,9 @@ joints and trajectory controller, the gripper's joint and action) and its overla
 ./scripts/manage.sh test deft_lerobot
 ```
 
-`test_bridge_protocol` checks the frames' encoding and decoding (lengths, non-finite values) and
-the jog law; `test_lerobot_plugins` (pytest, in LeRobot's environment) runs the robot and the
-teleoperator against a stub of the bridge: observations, the order of the targets, passive mode,
-release on disconnect, a refused request and a bridge that does not answer.
+`test_bridge_protocol` checks the frames' encoding and decoding (lengths, non-finite values), the
+jog law, the position path's reference steps (the step and lead caps, turns) and the
+force guard (tare, filter, hold time, torque, reset);
+`test_lerobot_plugins` (pytest, in LeRobot's environment) runs the robot and the teleoperator
+against a stub of the bridge: observations, the order of the targets, passive mode, release on
+disconnect, a refused request and a bridge that does not answer.

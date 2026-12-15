@@ -256,6 +256,11 @@ private:
         motion_settings_.gripper_action = gripper.action;
         motion_settings_.gripper_joint = gripper.joint;
         motion_settings_.gripper_timeout = msOf(param<double>("gripper.timeout_s"));
+        motion_settings_.guarded_controller = param<std::string>("guarded.controller");
+        motion_settings_.guarded_base_frame = param<std::string>("guarded.base_frame");
+        motion_settings_.trajectory_controller =
+            param<std::string>("guarded.trajectory_controller");
+        motion_settings_.controller_manager = param<std::string>("guarded.controller_manager");
         gripper_effort_ = param<double>("gripper.effort");
         held_min_width_m_ = param<double>("gripper.held_min_width_m");
         width_tolerance_m_ = param<double>("gripper.width_tolerance_m");
@@ -377,13 +382,16 @@ private:
         auto & t = stage_settings_;
         t.scene_node = param<std::string>("task.scene_node");
         t.touch_links = touch_links_;
-        t.closed_m = gripperModel().closedJoint();
+        t.gripper = gripperModel();
         t.effort = gripper_effort_;
         t.held_min_m = param<double>("task.held_min_m");
         t.squeeze_m = param<double>("task.squeeze_m");
         t.pregrasp_m = pregrasp_m_;
         t.lift_m = lift_m_;
         t.insert_velocity_scale = param<double>("task.insert_velocity_scale");
+        t.guarded = !motion_settings_.guarded_controller.empty();
+        t.insert_force_n = param<double>("task.insert_force_n");
+        t.insert_speed_m_s = param<double>("task.insert_speed_m_s");
         t.turn_velocity_scale = param<double>("task.turn_velocity_scale");
         t.max_turn_step_rad = degToRad(param<double>("task.max_turn_step_deg"));
         t.wrist_joint = arm.wrist_turn_joint;
@@ -396,7 +404,23 @@ private:
         t.settle = msOf(param<double>("task.settle_s"));
         t.goal_tolerance_m = param<double>("task.goal_tolerance_m");
         t.goal_tolerance_rad = degToRad(param<double>("task.goal_tolerance_deg"));
+        t.drop_m = param<double>("task.drop_m");
+        t.start_tolerance_m = param<double>("task.start_tolerance_m");
+        t.pull_force_n = param<double>("task.pull_force_n");
+        t.breakaway_torque_nm = param<double>("task.breakaway_torque_nm");
         t.service_timeout = motion_settings_.service_wait;
+        for (const auto name : std::views::split(param<std::string>("task.policy_stages"), ','))
+        {
+            std::string stage(name.begin(), name.end());
+            std::erase(stage, ' ');
+            if (!stage.empty())
+            {
+                t.policy_stages.push_back(std::move(stage));
+            }
+        }
+        t.policy_endpoint = param<std::string>("task.policy_endpoint");
+        t.policy_bridge = param<std::string>("task.policy_bridge");
+        t.policy_timeout = msOf(param<double>("task.policy_timeout_s"));
         if (!task_file.empty())
         {
             const std::ifstream file(task_file);
@@ -978,7 +1002,7 @@ private:
     /// grasp, so an object that slipped out leaves them closed.
     bool holding()
     {
-        const auto travel = motion_->fingerTravel();
+        const auto travel = motion_->gripperJoint();
         return travel && gripperModel().opening(*travel) > held_min_width_m_;
     }
 
@@ -1253,7 +1277,7 @@ private:
             }
             return std::unexpected(GraspFailure{.why = lifted.error()});
         }
-        const auto still = motion_->fingerTravel();
+        const auto still = motion_->gripperJoint();
         if (!still || gripperModel().opening(*still) <= held_min_width_m_)
         {
             detachHeld();
@@ -1555,8 +1579,13 @@ private:
             feedback->phase = name;
             goal->publish_feedback(feedback);
         };
-        const auto ended = stage_runner_->run(
-            *motion_, goal->get_goal()->stage, phase, [this] { return cancel_.load(); });
+        const auto & request = *goal->get_goal();
+        const auto cancelled = [this] {
+            return cancel_.load();
+        };
+        const auto ended = request.take_apart
+                               ? stage_runner_->takeApart(*motion_, request.stage, phase, cancelled)
+                               : stage_runner_->run(*motion_, request.stage, phase, cancelled);
         if (!ended)
         {
             return std::unexpected(ended.error());
