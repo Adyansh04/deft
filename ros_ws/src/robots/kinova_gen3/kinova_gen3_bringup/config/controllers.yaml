@@ -9,6 +9,8 @@ controller_manager:
       type: joint_trajectory_controller/JointTrajectoryController
     gripper_controller:
       type: parallel_gripper_action_controller/GripperActionController
+    guarded_motion_controller:
+      type: deft_controllers/GuardedMotionController
 
 joint_state_broadcaster:
   ros__parameters:
@@ -36,7 +38,57 @@ gripper_controller:
     # How close to the target counts as reached, in rad of the knuckle (about 1 mm of opening).
     goal_tolerance: 0.01
     # Fingers stopped on an object are a grasp, not a failure: slower than the threshold (rad/s)
-    # for stall_timeout (s) ends the goal.
+    # for stall_timeout (s) ends the goal. Pads held on a part still jitter some 0.02 rad/s in
+    # Isaac Sim; free, the knuckle closes at about 0.5 rad/s.
     allow_stalling: true
     stall_timeout: 1.0
-    stall_velocity_threshold: 0.01
+    stall_velocity_threshold: 0.05
+
+# Guarded moves (deft_controllers): the tool along a line until a force condition holds. Loaded
+# inactive; it takes the arm's position commands over from arm_controller for a move.
+guarded_motion_controller:
+  ros__parameters:
+    joints: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6, joint_7]
+    base_link: base_link
+    tip_link: tcp
+    # Moves end in contact, so they go slowly (m/s) and brake hard: at 20 mm/s a stop takes about
+    # 0.6 mm under these caps (m/s^2, m/s^3), every millimetre pressing tens of newtons into a stiff
+    # surface.
+    default_speed_m_s: 0.01
+    max_speed_m_s: 0.05
+    max_acceleration_m_s2: 1.0
+    max_jerk_m_s3: 20.0
+    # A third of the small actuators' 1.75 rad/s, rad/s.
+    max_joint_velocity_rad_s: 0.5
+    joint_limit_margin_rad: 0.02
+    # A joint this far behind its command (rad) means the arm is blocked: the move faults.
+    max_tracking_error_rad: 0.1
+    # Standing still for the wrench's bias, and motion before a condition counts, s.
+    tare_s: 0.2
+    min_elapsed_s: 0.05
+    # The torque sensors' estimate, low-passed (Hz) and held for this many cycles to stop.
+    filter_cutoff_hz: 20.0
+    debounce_cycles: 2
+    # Inverse kinematics: pulls back onto the line (1/s), the spare joint's pull, damping.
+    position_gain: 20.0
+    orientation_gain: 20.0
+    nullspace_gain: 1.0
+    damping: 0.01
+    feedback_rate_hz: 50.0
+    # Screws (~/screw) when a goal gives none: the force along the thread's axis (N), the turn
+    # (rad/s; at most screw_max_turn_rate_rad_s, below max_joint_velocity_rad_s so the wrist keeps
+    # up) and its acceleration (rad/s^2), the stiffness across the axis (N/m: soft, so the thread
+    # centres the part) and the torque about the axis that ends a run-down (N m).
+    screw_force_n: 3.0
+    screw_turn_rate_rad_s: 0.4
+    screw_max_turn_rate_rad_s: 0.4
+    screw_turn_acceleration_rad_s2: 10.0
+    screw_lateral_stiffness_n_m: 500.0
+    screw_torque_nm: 0.3
+    # How fast the tool gives way to a force ((m/s)/N) and at most (m/s), how far it lets the part
+    # off the axis (m), how far it looks for the thread (m), and its tries after a jam.
+    screw_admittance_m_s_per_n: 0.001
+    screw_max_speed_m_s: 0.005
+    screw_max_offset_m: 0.002
+    screw_approach_m: 0.01
+    screw_tries: 3

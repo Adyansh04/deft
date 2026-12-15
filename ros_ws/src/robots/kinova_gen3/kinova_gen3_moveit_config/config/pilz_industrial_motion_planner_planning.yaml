@@ -1,5 +1,6 @@
 # Pilz's pipeline (PTP, LIN, CIRC): MoveIt's defaults (moveit_configs_utils), with the start state's
-# turning joints normalised as in ompl_planning.yaml.
+# turning joints normalised as in ompl_planning.yaml, and Ruckig's smoothing under the jerk limits of
+# joint_limits.yaml.
 planning_plugins:
   - pilz_industrial_motion_planner/CommandPlanner
 default_planner_config: PTP
@@ -9,9 +10,13 @@ request_adapters:
   - default_planning_request_adapters/CheckStartStateBounds
   - default_planning_request_adapters/CheckStartStateCollision
 response_adapters:
+  - default_planning_response_adapters/AddRuckigTrajectorySmoothing
   - default_planning_response_adapters/ValidateSolution
   - default_planning_response_adapters/DisplayMotionPath
 capabilities: >-
     pilz_industrial_motion_planner/MoveGroupSequenceAction
     pilz_industrial_motion_planner/MoveGroupSequenceService
 fix_start_state: true
+# ValidateSolution rejects a colliding path either way; computing the contacts to publish for RViz
+# segfaults move_group in MoveIt 2.15 (FCL collision callback on a null object), so none are.
+display_contacts_topic: ""

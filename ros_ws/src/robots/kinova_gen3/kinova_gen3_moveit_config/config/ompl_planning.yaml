@@ -1,6 +1,7 @@
 # OMPL's pipeline: MoveIt's defaults (moveit_configs_utils), with the start state's turning joints
 # normalised. Joints 1, 3, 5 and 7 turn without limit and the arm can stand a hair past +-pi, which
-# MoveIt refuses as a start state unless it may wrap them back (fix_start_state).
+# MoveIt refuses as a start state unless it may wrap them back (fix_start_state). Ruckig smooths the
+# timed path under the jerk limits of joint_limits.yaml.
 planning_plugins:
   - ompl_interface/OMPLPlanner
 # The order of the adapters is the order the pipeline runs them in.
@@ -11,6 +12,10 @@ request_adapters:
   - default_planning_request_adapters/CheckStartStateCollision
 response_adapters:
   - default_planning_response_adapters/AddTimeOptimalParameterization
+  - default_planning_response_adapters/AddRuckigTrajectorySmoothing
   - default_planning_response_adapters/ValidateSolution
   - default_planning_response_adapters/DisplayMotionPath
 fix_start_state: true
+# ValidateSolution rejects a colliding path either way; computing the contacts to publish for RViz
+# segfaults move_group in MoveIt 2.15 (FCL collision callback on a null object), so none are.
+display_contacts_topic: ""

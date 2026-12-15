@@ -9,3 +9,6 @@ lerobot_bridge:
     # of the 2F-85's knuckle); its grip force, N.
     gripper_deadband_m: 0.01
     gripper_effort_nm: 40.0
+    # Guarded moves, screws and twists drive the arm through this controller (bringup's
+    # controllers.yaml): its controller_state then carries the commands.
+    guarded_controller: guarded_motion_controller

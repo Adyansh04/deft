@@ -1,4 +1,4 @@
-"""MoveIt 2 for the Kinova Gen3 and its 2F-85: move_group (OMPL, Pilz, pick_ik), Servo and RViz.
+"""MoveIt 2 for the Kinova Gen3 and its 2F-85: move_group (OMPL, Pilz, TRAC-IK), Servo and RViz.
 
 Needs robot_state_publisher and the controllers up; kinova_gen3_bringup starts this with
 moveit:=true:
