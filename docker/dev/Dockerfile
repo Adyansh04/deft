@@ -63,6 +63,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-lyrical-trac-ik-kinematics-plugin \
     && rm -rf /var/lib/apt/lists/*
 
+# Recording a run where there is no display: a virtual X server for RViz, and ffmpeg to capture it
+# and to turn the simulator's snapshots into clips.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        xvfb ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 # CUDA 13 and TensorRT 11 from NVIDIA's Ubuntu 26.04 repository: SAM 3.1 runs as TensorRT
 # engines from C++.
 ARG CUDA_VERSION=13-4

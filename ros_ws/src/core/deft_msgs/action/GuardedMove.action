@@ -19,6 +19,11 @@ GuardCondition[] stop_when
 # move that starts in contact (a push followed by a search). The first move after the controller
 # is activated takes one.
 bool keep_tare
+
+# Give way across the direction as a screw does (the controller's screw_lateral_stiffness_n_m,
+# admittance and offset), so a part drawn out of a close fit centres in it instead of being dragged
+# against its walls. False: the tool keeps to the line.
+bool compliant
 ---
 # Why the move ended.
 # It covered distance_m with no condition holding.

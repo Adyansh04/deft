@@ -91,9 +91,13 @@ Stage parseStage(const YAML::Node & node, const YAML::Node & scene, const std::s
     Stage stage;
     stage.name = require(node, "name", where).as<std::string>();
     stage.part = require(node, "part", where).as<std::string>();
-    if (scene["start"] && scene["start"][stage.part] && scene["start"][stage.part]["in"])
+    if (const auto start = scene["start"] ? scene["start"][stage.part] : YAML::Node())
     {
-        stage.support = scene["start"][stage.part]["in"].as<std::string>();
+        if (start["in"])
+        {
+            stage.support = start["in"].as<std::string>();
+        }
+        stage.start = pose(start, "scene.start." + stage.part);
     }
     const auto goal = scene["goal"] ? scene["goal"][stage.part] : YAML::Node();
     if (!goal || !goal["in"])
@@ -216,6 +220,23 @@ std::vector<Stage> parseStages(std::string_view task_yaml)
         throw std::invalid_argument(std::format("task.yaml's stages: {}", error.what()));
     }
     return stages;
+}
+
+std::vector<std::string> partContacts(const Stage & stage)
+{
+    std::vector<std::string> others;
+    for (const auto & [first, second] : stage.contacts)
+    {
+        if (first == stage.part)
+        {
+            others.push_back(second);
+        }
+        else if (second == stage.part)
+        {
+            others.push_back(first);
+        }
+    }
+    return others;
 }
 
 double stageTurn(const Stage & stage)

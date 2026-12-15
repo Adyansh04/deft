@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Fast DDS for Isaac Sim's bundled ROS 2: UDP over the loopback only. Its container cannot share
-     shared-memory segments with the stack's, and the machine may sit on a shared LAN. -->
+     shared-memory segments with the stack's, and the machine may sit on a shared LAN. The sockets
+     hold 8 MB: at the kernel's default 208 KB, camera frames and discovery bursts overflowed them
+     and endpoints went unmatched (up to the host's net.core.rmem_max). -->
 <profiles xmlns="http://www.eprosima.com">
   <transport_descriptors>
     <transport_descriptor>
       <transport_id>udp_loopback</transport_id>
       <type>UDPv4</type>
+      <sendBufferSize>8388608</sendBufferSize>
+      <receiveBufferSize>8388608</receiveBufferSize>
       <interfaceWhiteList>
         <address>127.0.0.1</address>
       </interfaceWhiteList>

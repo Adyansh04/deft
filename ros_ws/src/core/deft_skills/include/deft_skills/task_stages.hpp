@@ -59,6 +59,9 @@ struct Stage
     std::string mate;
     /// The part it rests on before the stage (the frame of its start pose), or empty.
     std::string support;
+    /// Where the part lies before the stage, in its support's frame (the world's without one); unset
+    /// when the task does not say.
+    std::optional<Eigen::Isometry3d> start;
     /// The part's goal pose in the mate's frame.
     Eigen::Isometry3d goal{Eigen::Isometry3d::Identity()};
     /// The TCP's pose in the part's frame while the fingers hold it.
@@ -96,11 +99,20 @@ struct Stage
 /**
  * @brief The stages of a task, in order.
  * @param[in] task_yaml The text of the task's `task.yaml`.
- * @return Each stage, its goal taken from `scene.goal` and its support from `scene.start`.
+ * @return Each stage, its goal taken from `scene.goal` and its support and start from
+ * `scene.start`.
  * @throws std::invalid_argument If the text is no YAML, a stage lacks a key or has a value out of
  * range, two stages share a name, or a stage's part has no goal relative to another part.
  */
 [[nodiscard]] std::vector<Stage> parseStages(std::string_view task_yaml);
+
+/**
+ * @brief What a stage's part may touch: the other member of each contact pair that names it.
+ * @param[in] stage The stage.
+ * @return Parts and robot links, in the order of `contacts`; pairs without the part, such as a
+ * fingertip on the mate, are left out.
+ */
+[[nodiscard]] std::vector<std::string> partContacts(const Stage & stage);
 
 /**
  * @brief The whole turn of a stage's motion about the goal's z.
