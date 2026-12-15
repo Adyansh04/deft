@@ -19,7 +19,7 @@ void registerLeaves(BT::BehaviorTreeFactory & factory, const RosContext & contex
 /**
  * @brief The TreeNodesModel of the skill leaves, the palette Groot2 edits trees with.
  * @param factory A factory with the leaves registered.
- * @return XML text.
+ * @return XML text, each leaf's ports in order of name.
  */
 [[nodiscard]] std::string leafModelXml(const BT::BehaviorTreeFactory & factory);
 

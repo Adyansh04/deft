@@ -114,9 +114,42 @@ struct StageSettings
     double goal_tolerance_rad{0.35};
 
     /**
+     * @brief Taking a stage apart: how far above its start a part is let go, and how far from its
+     * start it may end, metres.
+     */
+    double drop_m{0.002};
+    double start_tolerance_m{0.005};
+
+    /**
+     * @brief Taking a stage apart with guarded moves: the force against pulling the part off its
+     * mate past which it is held on, N.
+     */
+    double pull_force_n{30.0};
+
+    /**
+     * @brief Taking a screw or a twist apart with guarded moves: the torque about its axis a turn
+     * may reach before it counts as held back, N m. A part turned home takes more to start than
+     * to run on.
+     */
+    double breakaway_torque_nm{1.0};
+
+    /**
      * @brief The longest wait for task_scene's services.
      */
     std::chrono::milliseconds service_timeout{3000};
+
+    /**
+     * @brief The stages a trained policy inserts instead of the scripted moves (deft_lerobot's
+     * run_policy.py serving them at `policy_endpoint`), from where the policy's episodes started
+     * (the goal turned back by the stage's turn, backed off to a guided insert's guide start or by
+     * the approach) until it has let go; the longest that
+     * may take; and the bridge the policy moves the arm through, told to stop when a stage is
+     * cancelled. No stages: every stage is scripted.
+     */
+    std::vector<std::string> policy_stages;
+    std::string policy_endpoint;
+    std::string policy_bridge;
+    std::chrono::milliseconds policy_timeout{120000};
 };
 
 /**
@@ -187,6 +220,35 @@ public:
         const Phase & phase,
         const Cancelled & cancelled);
 
+    /**
+     * @brief Takes one stage apart: its part off its mate and back where it lay before the stage.
+     * @details The fingers take the part where it sits with a grasp of the stage's that the arm
+     * reaches there and above the part's start; with a guarded motion controller the arm then gives
+     * way across the part's axis to centre over it. A screw is turned up its thread and a twist
+     * back to its entry, in moves of at most `max_turn_step_rad`, each from where the part is
+     * measured with the arm at rest, so a turn the fingers slip on is made up, until it is where
+     * its motion started or its moves stop gaining on it: with a guarded motion controller about
+     * the part's own axis and compliant across it (a twist pressed lightly onto its seat, a screw
+     * drawn lightly out), else stiff about its mate's axis. The part then backs off along the axis
+     * its goal gives it on its mate (with a guarded motion controller, a guarded pull that a force
+     * past `pull_force_n` stops, compliant across that axis for a part that turned on) and is
+     * lifted, and fails the stage if it left the fingers. The arm carries it above its start,
+     * lowers it to `drop_m` above, lets go and rises. A task takes its stages apart in reverse
+     * order: each part comes off the way it went on, which nothing put on later blocks.
+     *
+     * @param[in] motion The arm and the gripper.
+     * @param[in] name The stage's name.
+     * @param[in] phase Told each phase the stage enters.
+     * @param[in] cancelled Asked between moves whether to stop.
+     *
+     * @return How far the part ended from its start, metres, or why it failed.
+     */
+    [[nodiscard]] std::expected<double, std::string> takeApart(
+        ArmMotion & motion,
+        const std::string & name,
+        const Phase & phase,
+        const Cancelled & cancelled);
+
 private:
     using Pairs = std::vector<std::pair<std::string, std::string>>;
     using Status = std::expected<void, std::string>;
@@ -225,6 +287,23 @@ private:
         const Eigen::Isometry3d & mate,
         const Phase & phase,
         const Cancelled & cancelled) const;
+    // Turns a screw's or a twist's part, held by the TCP's pose `in_part` on it, off its seat back
+    // to where its motion starts, each move from where the part is measured and how the fingers
+    // then hold it, so a turn they slip on is made up; returns the TCP's pose on the part at the
+    // end.
+    [[nodiscard]] std::expected<Eigen::Isometry3d, std::string> turnOff(
+        ArmMotion & motion,
+        const Stage & stage,
+        const Eigen::Isometry3d & mate,
+        const Eigen::Isometry3d & in_part,
+        const Cancelled & cancelled) const;
+    // Waits until the TCP stops moving, for at most a few seconds on the robot's clock.
+    void untilStill(ArmMotion & motion) const;
+    // With a guarded motion controller, a slow guarded move of the TCP towards the part's seat
+    // (against `off`): with the fingers open it takes the tare; closed on the part, it keeps that
+    // tare and gives way across `off`, so the arm centres over the part. Nothing without one.
+    [[nodiscard]] Status tareOpen(ArmMotion & motion, const Eigen::Vector3d & off) const;
+    [[nodiscard]] Status centreOn(ArmMotion & motion, const Eigen::Vector3d & off) const;
     // The grasp as the part now sits in the fingers, measured in the scene.
     [[nodiscard]] std::expected<Grasp, std::string> inHand(
         ArmMotion & motion, const Stage & stage, Grasp grasp) const;
@@ -333,6 +412,8 @@ private:
         const Cancelled & cancelled) const;
     // Closes the fingers on the stage's part and squeezes it.
     [[nodiscard]] Status close(ArmMotion & motion, const Stage & stage) const;
+    // The stage's insertion by its trained policy, through its service.
+    [[nodiscard]] Status learned(const Stage & stage, const Cancelled & cancelled) const;
     [[nodiscard]] Status allow(const Pairs & pairs, bool allowed) const;
     [[nodiscard]] Status attach(const std::string & part, bool attach) const;
 

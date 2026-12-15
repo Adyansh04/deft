@@ -194,11 +194,20 @@ std::size_t GuardedMotion::joints() const noexcept
     return command_rad_.size();
 }
 
-void GuardedMotion::hold(std::span<const double> positions_rad) noexcept
+void GuardedMotion::hold(
+    std::span<const double> positions_rad, std::span<const double> measured_rad) noexcept
 {
     for (std::size_t i = 0; i < joints() && i < positions_rad.size(); ++i)
     {
         command_rad_[i] = positions_rad[i];
+        // ros2_control limits each command against the last, from where the joint read as its
+        // controller started: a hold whole turns away spins the joint at its velocity limit.
+        if (i < measured_rad.size() && std::isfinite(measured_rad[i]) && std::isinf(lower_rad_[i]))
+        {
+            command_rad_[i] =
+                measured_rad[i]
+                + std::remainder(positions_rad[i] - measured_rad[i], 2.0 * std::numbers::pi);
+        }
     }
     phase_ = Phase::kHolding;
     screwing_ = false;
@@ -213,7 +222,8 @@ std::optional<const char *> GuardedMotion::start(
     double distance_m,
     double speed_m_s,
     std::span<const GuardCondition> conditions,
-    bool keep_tare) noexcept
+    bool keep_tare,
+    bool compliant) noexcept
 {
     if (busy())
     {
@@ -249,6 +259,8 @@ std::optional<const char *> GuardedMotion::start(
     }
 
     direction_ = direction / length;
+    line_compliant_ = compliant;
+    line_give_m_.setZero();
     condition_count_ = conditions.size();
     std::copy(conditions.begin(), conditions.end(), conditions_.begin());
     held_cycles_.fill(0);
@@ -573,10 +585,35 @@ ruckig::Result GuardedMotion::advanceProfile() noexcept
 bool GuardedMotion::followLine() noexcept
 {
     const double travel = input_.current_position[0];
+    // Compliant, the tool gives way across the line to the force on it, on a spring back to it, as
+    // a screw's tool does across its axis.
+    Eigen::Vector3d give_m_s = Eigen::Vector3d::Zero();
+    if (line_compliant_ && phase_ == Phase::kMoving)
+    {
+        const Eigen::Vector3d force_n = filtered_.head<3>();
+        const Eigen::Vector3d across_n = force_n - (direction_ * force_n.dot(direction_));
+        give_m_s = limits_.screw_admittance_m_s_per_n
+                   * (-across_n - (limits_.screw_lateral_stiffness_n_m * line_give_m_));
+        const double speed_m_s = give_m_s.norm();
+        if (speed_m_s > limits_.screw_max_speed_m_s)
+        {
+            give_m_s *= limits_.screw_max_speed_m_s / speed_m_s;
+        }
+    }
+    const Eigen::Vector3d give_before_m = line_give_m_;
+    line_give_m_ += give_m_s * limits_.cycle_s;
+    const double offset_m = line_give_m_.norm();
+    if (offset_m > limits_.screw_max_offset_m)
+    {
+        line_give_m_ *= limits_.screw_max_offset_m / offset_m;
+    }
+    give_m_s = (line_give_m_ - give_before_m) / limits_.cycle_s;
+
+    const Eigen::Vector3d at = (direction_ * travel) + line_give_m_;
     KDL::Frame target = line_start_;
-    target.p = line_start_.p + KDL::Vector(direction_.x(), direction_.y(), direction_.z()) * travel;
+    target.p = line_start_.p + KDL::Vector(at.x(), at.y(), at.z());
     Eigen::Matrix<double, 6, 1> feedforward = Eigen::Matrix<double, 6, 1>::Zero();
-    feedforward.head<3>() = direction_ * input_.current_velocity[0];
+    feedforward.head<3>() = (direction_ * input_.current_velocity[0]) + give_m_s;
     return trackPose(target, feedforward);
 }
 

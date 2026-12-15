@@ -4,14 +4,18 @@ project(deft_lerobot LANGUAGES CXX)
 find_package(ament_cmake REQUIRED)
 find_package(deft_cmake REQUIRED)
 find_package(control_msgs REQUIRED)
+find_package(controller_manager_msgs REQUIRED)
 find_package(cppzmq REQUIRED)
 find_package(moveit_msgs REQUIRED)
 find_package(deft_robot REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
+find_package(urdf REQUIRED)
 
 add_library(deft_lerobot_protocol src/bridge_protocol.cpp)
 deft_target_defaults(deft_lerobot_protocol)
@@ -26,6 +30,8 @@ target_link_libraries(lerobot_bridge_component PRIVATE
   deft_lerobot_protocol
   deft_robot::deft_robot
   ${control_msgs_TARGETS}
+  ${controller_manager_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
   cppzmq
   ${moveit_msgs_TARGETS}
   rclcpp::rclcpp
@@ -33,6 +39,8 @@ target_link_libraries(lerobot_bridge_component PRIVATE
   rclcpp_components::component
   ${sensor_msgs_TARGETS}
   ${std_msgs_TARGETS}
+  ${std_srvs_TARGETS}
+  urdf::urdf
 )
 rclcpp_components_register_node(lerobot_bridge_component
   PLUGIN "deft_lerobot::LeRobotBridge" EXECUTABLE lerobot_bridge)

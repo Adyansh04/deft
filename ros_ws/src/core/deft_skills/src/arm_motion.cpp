@@ -444,7 +444,8 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
     double distance_m,
     double speed_m_s,
     double force_n,
-    bool keep_tare)
+    bool keep_tare,
+    bool compliant)
 {
     using Action = deft_msgs::action::GuardedMove;
     using Condition = deft_msgs::msg::GuardCondition;
@@ -487,6 +488,7 @@ std::expected<GuardedMove, std::string> ArmMotion::guarded(
     pressing.threshold = force_n;
     goal.stop_when = {pressing};
     goal.keep_tare = keep_tare;
+    goal.compliant = compliant;
     // At 5 mm/s, slower than any controller's default, a move covers its distance well inside
     // the wait; a jammed one is cancelled.
     const auto finished =
@@ -514,7 +516,8 @@ std::expected<Screwed, std::string> ArmMotion::screw(
     const Eigen::Vector3d & point,
     double pitch_m,
     double max_turns,
-    bool right_handed)
+    bool right_handed,
+    double torque_nm)
 {
     using Action = deft_msgs::action::ScrewMove;
     if (stopped_.exchange(false))
@@ -551,6 +554,7 @@ std::expected<Screwed, std::string> ArmMotion::screw(
     goal.pitch_m = pitch_m;
     goal.right_handed = right_handed;
     goal.max_turns = max_turns;
+    goal.torque_nm = std::max(torque_nm, 0.0);
     // Four tries of a turn back and max_turns on, at 0.2 rad/s, slower than any controller's
     // default, end well inside the wait.
     constexpr double kSlowestTurnRadS = 0.2;

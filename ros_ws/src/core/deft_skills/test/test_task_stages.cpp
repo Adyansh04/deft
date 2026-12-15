@@ -64,11 +64,23 @@ TEST(TaskStages, ReadsEachStageWithItsGoalAndMate)
     EXPECT_EQ(stages[0].symmetry, 2);
     ASSERT_EQ(stages[0].contacts.size(), 1U);
     EXPECT_EQ(stages[0].contacts[0].second, "base");
+    ASSERT_TRUE(stages[0].start.has_value());
+    EXPECT_NEAR(stages[0].start->translation().y(), -0.042, 1e-12);
+    EXPECT_TRUE(stages[0].start->linear().col(0).isApprox(-Eigen::Vector3d::UnitX(), 1e-12));
     EXPECT_EQ(stages[1].motion, StageMotion::kScrew);
     EXPECT_EQ(stages[1].symmetry, 1);
     EXPECT_TRUE(stages[1].support.empty());
+    EXPECT_FALSE(stages[1].start.has_value());
     EXPECT_EQ(stages[2].mate, "collar");
     EXPECT_NEAR(stages[2].twist_rad, -std::numbers::pi / 6.0, 1e-12);
+}
+
+TEST(TaskStages, APartsContactsLeaveOutPairsWithoutIt)
+{
+    Stage stage;
+    stage.part = "shaft";
+    stage.contacts = {{"shaft", "base"}, {"finger_tip", "base"}, {"tray", "shaft"}};
+    EXPECT_EQ(partContacts(stage), (std::vector<std::string>{"base", "tray"}));
 }
 
 TEST(TaskStages, GraspPointsTheGripperDownWithTheFingersAcrossTheFlats)

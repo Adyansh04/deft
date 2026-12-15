@@ -94,6 +94,7 @@ class Arm:
         articulation_root: Prim path of the robot's articulation root.
         urdf: The robot's URDF text, for its mimic tags.
         engine: The physics engine (physx or newton), whose tensor backend the views use.
+        device: Where the engine runs (cpu or cuda): NumPy views on the CPU, Warp views on the GPU.
         shadow: sim.yaml's ``shadow`` section in shadow mode; None when the stack drives the arm.
     """
 
@@ -104,11 +105,14 @@ class Arm:
         articulation_root: str,
         urdf: str,
         engine: str,
+        device: str = 'cpu',
         shadow: dict | None = None,
     ) -> None:
         self.log = node.get_logger()
         self.articulation_root = articulation_root
         self.engine = engine
+        #: NumPy views where PhysX runs on the CPU; Warp views on the GPU (Newton's, PhysX's).
+        self.numpy_views = engine == 'physx' and device == 'cpu'
         self.urdf = urdf
         self.shadow = shadow is not None
         state_topic = shadow['state_topic'] if shadow else 'isaac_joint_states'
@@ -146,9 +150,8 @@ class Arm:
             return
         import omni.physics.tensors as tensors
 
-        # PhysX runs the arm on the CPU (NumPy views), Newton on the GPU (Warp views).
         self.sim_view = tensors.create_simulation_view(
-            'numpy' if self.engine == 'physx' else 'warp',
+            'numpy' if self.numpy_views else 'warp',
             stage_id=omni.usd.get_context().get_stage_id(),
             backend=self.engine,
         )
@@ -170,7 +173,7 @@ class Arm:
         continuous = robot.continuous_joints(self.urdf)
         self.continuous = np.array([n in continuous for n in self.names])
         self.device = None
-        if self.engine != 'physx':
+        if not self.numpy_views:
             self.device = view.get_dof_positions().device
         self.articulations = self.to_view(np.array([0], dtype=np.int32))
         #: The commanded targets, before the mimic joints' coupling is added to them.
@@ -210,17 +213,7 @@ class Arm:
             if name in self.index:
                 self.nominal[self.index[name]] = value
         targets = self.nominal[None, :].copy()
-        for follower, leader, multiplier, offset in self.mimics:
-            targets[0, follower] = multiplier * targets[0, leader] + offset
-            if not self.shadow:
-                # The real fingers are one mechanism, the simulated ones two drives: both are
-                # steered back onto the mimic relation, so a held part stays centred between them.
-                # Only a second finger (a follower with stops of its own) steers the leader: a
-                # linkage's passive joints (no stops) just follow, or their lag skews the fingers.
-                deviation = q_now[follower] - (multiplier * q_now[leader] + offset)
-                if np.isfinite(self.lower[follower]):
-                    targets[0, follower] -= deviation / 2.0
-                    targets[0, leader] += deviation / (2.0 * multiplier)
+        robot.couple_mimics(targets[0], None if self.shadow else q_now, self.mimics, self.lower)
         turn = self.continuous
         targets[0, turn] = q_now[turn] + wrap_angle(targets[0, turn] - q_now[turn])
         if self.shadow and command:
@@ -440,7 +433,12 @@ def run(app, cfg: dict, stop: threading.Event) -> None:
         app.update()
         root = find_articulation_root(stage, '/World/robot')
         arm = Arm(
-            node, articulation_root=root, urdf=urdf, engine=cfg['app']['engine'], shadow=shadow
+            node,
+            articulation_root=root,
+            urdf=urdf,
+            engine=cfg['app']['engine'],
+            device=cfg['app']['device'][cfg['app']['engine']],
+            shadow=shadow,
         )
         truth = world.GroundTruth(
             node, objects, float(cfg['world']['ground_truth_period_s']), fixed
