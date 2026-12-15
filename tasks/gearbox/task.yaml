@@ -50,8 +50,8 @@ parts:
     shapes:
       - {mesh: cad/tray.stl, collision: sdf, sdf_resolution: 512, colour: [0.2, 0.22, 0.25]}
   # The parts that fit on others have fields as fine as the base's (0.06 to 0.1 mm cells): their
-  # fits leave 0.1 to 0.3 mm, gear A's bore on the shaft and the cap under its lugs, and at
-  # 256 cells gear A's bore grips the shaft and lifts it from its socket.
+  # fits leave 0.1 to 0.3 mm, gear A's bore on the shaft and the cap under its lugs; a coarser
+  # field (256 cells) makes gear A's bore grip the shaft and lift it from its socket.
   shaft:
     body: dynamic
     material: pla
@@ -191,8 +191,8 @@ stages:
     release_m: 0.0
     motion: twist
     twist_deg: -45
-    # Turned back to its entry, the cap leaves MoveIt's fingertip meshes, which reach beyond the
-    # real pads, touching the nut: the arm must lift the cap from there.
+    # MoveIt's fingertip meshes reach beyond the real pads and touch the nut once the cap is
+    # turned back to its entry, where the arm lifts it from.
     contacts:
       [[cap, shaft], [cap, gear_a], [cap, tray], [robotiq_85_left_finger_tip_link, nut],
        [robotiq_85_right_finger_tip_link, nut]]
