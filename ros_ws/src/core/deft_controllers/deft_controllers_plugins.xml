@@ -1,0 +1,10 @@
+<library path="deft_guarded_motion_controller">
+  <class name="deft_controllers/GuardedMotionController"
+         type="deft_controllers::GuardedMotionController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>
+      Moves the tool along a straight line until a force condition holds, then holds it
+      (deft_msgs/action/GuardedMove on ~/guarded_move).
+    </description>
+  </class>
+</library>

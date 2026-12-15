@@ -107,12 +107,24 @@ public:
             deft_robot::required<std::string>(*this, "joint_state_topic"),
             rclcpp::SensorDataQoS(),
             [this](const sensor_msgs::msg::JointState & msg) { onJointState(msg); });
-        reference_sub_ = create_subscription<control_msgs::msg::JointTrajectoryControllerState>(
-            "/" + robot_.arm.trajectory_controller + "/controller_state",
-            rclcpp::SensorDataQoS(),
-            [this](const control_msgs::msg::JointTrajectoryControllerState & msg) {
-                onControllerState(msg);
-            });
+        // Whichever controller drives the arm says what it commands: the trajectory controller,
+        // or a guarded motion controller while it runs instead.
+        for (const auto & controller :
+             {robot_.arm.trajectory_controller,
+              deft_robot::required<std::string>(*this, "guarded_controller")})
+        {
+            if (controller.empty())
+            {
+                continue;
+            }
+            reference_subs_.push_back(
+                create_subscription<control_msgs::msg::JointTrajectoryControllerState>(
+                    "/" + controller + "/controller_state",
+                    rclcpp::SensorDataQoS(),
+                    [this](const control_msgs::msg::JointTrajectoryControllerState & msg) {
+                        onControllerState(msg);
+                    }));
+        }
         const auto topics = deft_robot::required<std::vector<std::string>>(*this, "camera_topics");
         if (topics.size() != cameras_.size())
         {
@@ -172,7 +184,13 @@ private:
 
     void onControllerState(const control_msgs::msg::JointTrajectoryControllerState & msg)
     {
-        if (msg.reference.positions.size() != msg.joint_names.size())
+        // What the controller sends the joints: its output where it gives one. The trajectory
+        // controller's reference is the trajectory's point, which a continuous joint's command can
+        // be a whole turn away from.
+        const auto & sent = msg.output.positions.size() == msg.joint_names.size()
+                                ? msg.output.positions
+                                : msg.reference.positions;
+        if (sent.size() != msg.joint_names.size())
         {
             return;
         }
@@ -183,7 +201,7 @@ private:
             if (joint != arm_joints_.end())
             {
                 commanded_[static_cast<std::size_t>(std::distance(arm_joints_.begin(), joint))] =
-                    msg.reference.positions[i];
+                    sent[i];
             }
         }
     }
@@ -416,8 +434,8 @@ private:
     rclcpp::Client<ServoCommandType>::SharedPtr command_type_;
     rclcpp_action::Client<GripperCommand>::SharedPtr gripper_;
     rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;
-    rclcpp::Subscription<control_msgs::msg::JointTrajectoryControllerState>::SharedPtr
-        reference_sub_;
+    std::vector<rclcpp::Subscription<control_msgs::msg::JointTrajectoryControllerState>::SharedPtr>
+        reference_subs_;
     std::vector<rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr> image_subs_;
     rclcpp::Subscription<std_msgs::msg::String>::SharedPtr episode_sub_;
     rclcpp::TimerBase::SharedPtr timer_;

@@ -8,6 +8,7 @@ simulator (`sim/`) and Isaac Lab (`lab/`) read the same files.
 |---|---|
 | [`assembly`](assembly/task.yaml) | Builds a threaded assembly of printed parts on a base in four stages: the keyed ring onto the post, the collar screwed onto the boss (2.6 turns), the pin into the boss, the cap locked onto the collar with a 30 degree twist. |
 | [`usb_c`](usb_c/task.yaml) | Takes a USB-C plug from its holder and plugs it into a socket on a printed board, with the cable attached. |
+| [`peg_in_hole`](peg_in_hole/task.yaml) | Takes an 8 mm steel peg from its holder and inserts it 20 mm deep into an 8.1 mm hole, the fit of Isaac Lab's FORGE peg-in-hole. |
 
 ## Layout of a task
 
@@ -39,12 +40,12 @@ Each stage names its `part` (whose goal is `in` another part, its mate) and give
 
 | Key | Holds |
 |---|---|
-| `grasp` | The TCP's pose in the part's frame (`xyz`, `rpy`; the gripper points down the TCP's z and the fingers close along its y), `opening_m` (each finger's opening before it closes) and `symmetry` (2: the grasp also holds the part turned half a turn). |
+| `grasp` | The TCP's pose in the part's frame (`xyz`, `rpy`; the gripper points down the TCP's z and the fingers close along its y), `opening_m` (each finger's opening before it closes), `width_m` (optional: the part's width between the pads; the fingers then close straight to it, less the skills' squeeze, rather than until they stop) and `symmetry` (2: the grasp also holds the part turned half a turn). |
 | `approach_m` | How far above where its motion starts the part comes down from. |
 | `release_m` | How far above its path the part moves and is let go. |
 | `approach_axis` | The way, in the part's frame, it comes onto its mate from and backs off along (default `[0, 0, 1]`; a plug whose z points into its socket comes from `[0, 0, -1]`). |
-| `motion` | `insert`, `screw` (with `screw: {pitch_m, turns}`, a right-hand thread from `turns` above the seat) or `twist` (with `twist_deg`, negative clockwise seen from above). |
-| `guide` | For an `insert`: `{from_m, step_m, push_m, align_m, align_deg, spiral_m, tries}`. At `from_m` out, out of contact, the part is centred and turned onto the goal from where it is seen until it is within `align_m` and `align_deg`; it then goes in `step_m` a move, pressed `push_m` further. A move that gains less than half a step backs out to `from_m`, aligns again and comes in at the next point of a spiral up to `spiral_m` off the axis, `tries` times at most. Without it the part goes straight to its goal. |
+| `motion` | `insert`, `screw` (with `screw: {pitch_m, turns}`, a right-hand thread from `turns` above the seat) or `twist` (with `twist_deg`, negative clockwise seen from above). On a robot with a guarded motion controller, screws and twists run compliant: the part is pressed on and turned about its own axis while the arm gives way across it. |
+| `guide` | For an `insert`, or a `screw`, which uses only its alignment (at `from_m` above where it starts turning): `{from_m, step_m, push_m, align_m, align_deg, spiral_m, tries}`. At `from_m` out, out of contact, the part is centred and turned onto the goal from where it is seen until it is within `align_m` and `align_deg`; it then goes in `step_m` a move, pressed `push_m` further. A move that gains less than half a step backs out to `from_m`, aligns again and comes in at the next point of a spiral up to `spiral_m` off the axis, turned about the axis by the next of `turn_deg`, -`turn_deg`, 2 `turn_deg` ... when given (teeth that must find their gaps), `tries` times at most. Without it the part goes straight to its goal. |
 | `goal_tolerance` | `{position_m, angle_deg}`: how far from its goal the part may end (default: the skills' `task.goal_tolerance_*`). |
 | `contacts` | Pairs of parts or robot links that may touch while the stage runs. |
 

@@ -1,0 +1,49 @@
+# Move the tool in a straight line, at its current orientation, until a condition holds or the
+# distance is covered, then hold it where it stopped. The guarded motion controller
+# (deft_controllers) evaluates the conditions in its control loop and starts the stop on the cycle
+# one holds.
+
+# The move's direction in the controller's base frame; any length but zero.
+geometry_msgs/Vector3 direction
+
+# The longest travel along the direction, m.
+float64 distance_m
+
+# The top speed, m/s; 0 uses the controller's default. Capped at the controller's limit.
+float64 speed_m_s
+
+# The move stops when any of these holds. Empty: it stops only at distance_m.
+GuardCondition[] stop_when
+
+# Keep the wrench's bias from the previous move instead of standing still to take a new one, for a
+# move that starts in contact (a push followed by a search). The first move after the controller
+# is activated takes one.
+bool keep_tare
+---
+# Why the move ended.
+# It covered distance_m with no condition holding.
+uint8 REACHED=0
+# A condition held: `condition` says which.
+uint8 STOPPED=1
+uint8 CANCELED=2
+# A bad goal, reading or command: the arm holds and `message` says why.
+uint8 FAULTED=3
+uint8 outcome
+
+# The index in stop_when of the condition that held, or -1.
+int32 condition
+
+# How far the tool moved along the direction until it came to rest, m.
+float64 travelled_m
+
+# The estimated external wrench at the tool when the condition held, or at the end, in the base
+# frame: N and N m.
+geometry_msgs/Wrench wrench
+
+string message
+---
+# How far the tool has moved along the direction, m.
+float64 travelled_m
+
+# The estimated force against the motion, N.
+float64 force_against_motion_n
