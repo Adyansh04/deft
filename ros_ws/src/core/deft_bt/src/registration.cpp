@@ -4,7 +4,11 @@
 #include <behaviortree_cpp/tree_node.h>
 #include <behaviortree_cpp/xml_parsing.h>
 
+#include <algorithm>
+#include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "deft_bt/ros_leaf.hpp"
 #include "deft_bt/skills/find_objects.hpp"
@@ -47,7 +51,26 @@ void registerLeaves(BT::BehaviorTreeFactory & factory, const RosContext & contex
 std::string leafModelXml(const BT::BehaviorTreeFactory & factory)
 {
     // Groot2 knows the built-in nodes.
-    return BT::writeTreeNodesModelXML(factory, false);
+    std::istringstream model(BT::writeTreeNodesModelXML(factory, false));
+    // Each leaf's ports, one to a line, sorted: BehaviorTree.CPP's order changes with its version.
+    std::string text;
+    std::vector<std::string> ports;
+    for (std::string line; std::getline(model, line);)
+    {
+        if (line.contains("put_port name="))
+        {
+            ports.push_back(std::move(line));
+            continue;
+        }
+        std::ranges::sort(ports);
+        for (const auto & port : ports)
+        {
+            text += port + '\n';
+        }
+        ports.clear();
+        text += line + '\n';
+    }
+    return text;
 }
 
 }  // namespace deft_bt
